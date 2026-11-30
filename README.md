@@ -1,1 +1,30 @@
 # Granilert
+
+Alerta de granizo estilo alerta sísmica. Detecta riesgo de granizo en los próximos N minutos (por defecto 10) con datos de Open-Meteo (código de tormenta con granizo, CAPE, índice de inestabilidad, lluvia, ráfagas) y dispara alerta sonora + visual + vibración + notificación.
+
+## Web
+```
+npm install
+npm start   # http://localhost:3000
+```
+Deploy en Render: conectar el repo (usa `render.yaml`).
+
+## APK
+Cada push a `main` compila el APK en GitHub Actions: pestaña **Actions → Build APK → Artifacts → Granilert-apk**.
+
+Local:
+```
+npm install
+npx cap add android
+npx cap sync android
+cd android && ./gradlew assembleDebug
+```
+APK en `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+## Límites
+- La detección corre dentro de la app: con la app cerrada o el celular bloqueado no consulta. Activar "Mantener pantalla encendida" y dejarla abierta.
+- Es una estimación por modelo, no un nowcast de radar oficial.
+
+## IA y segundo plano
+- `public/detector.js`: modelo logístico (10 predictores: CAPE, inestabilidad, lapse rate 850–500, shear, nivel 0 °C, CIN, tormenta/granizo del modelo, lluvia, ráfagas). Los pesos iniciales son de criterio experto; la app los ajusta con tus reportes ("Cayó / No cayó").
+- APK: servicio en primer plano nativo (`android-src/`) que consulta cada N segundos con la app cerrada y suena con alarma. Aceptar permiso de notificaciones y "sin restricciones de batería".

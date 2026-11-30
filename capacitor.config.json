@@ -1,0 +1,9 @@
+{
+  "appId": "com.granilert.app",
+  "appName": "Granilert",
+  "webDir": "public",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_icon_config_sample", "iconColor": "#ff2d2d" }
+  }
+}
