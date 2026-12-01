@@ -523,8 +523,11 @@ public class HailService extends Service {
         cycle();
         if (c.optBoolean("vibrate", true)) {
             Vibrator vb = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-            long[] pat = { 0, 600, 200, 600, 200, 600 };
-            if (Build.VERSION.SDK_INT >= 26) vb.vibrate(VibrationEffect.createWaveform(pat, 0)); else vb.vibrate(pat, 0);
+            long[] pat = { 0, 350, 120, 350, 120, 350 };
+            if (Build.VERSION.SDK_INT >= 26) {
+                int[] amp = { 0, 255, 0, 255, 0, 255 };
+                vb.vibrate(VibrationEffect.createWaveform(pat, amp, 0), alarmAttrs());
+            } else vb.vibrate(pat, 0);
         }
         armIdleMute();
     }
@@ -533,13 +536,13 @@ public class HailService extends Service {
         try {
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             if (savedAlarmVolume < 0) savedAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM);
-            am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
+            am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE);
         } catch (Exception e) { }
     }
 
     void restoreAlarmVolume() {
         if (savedAlarmVolume < 0) return;
-        try { ((AudioManager) getSystemService(Context.AUDIO_SERVICE)).setStreamVolume(AudioManager.STREAM_ALARM, savedAlarmVolume, 0); }
+        try { ((AudioManager) getSystemService(Context.AUDIO_SERVICE)).setStreamVolume(AudioManager.STREAM_ALARM, savedAlarmVolume, AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE); }
         catch (Exception e) { }
         savedAlarmVolume = -1;
     }
