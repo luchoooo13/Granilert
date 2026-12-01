@@ -84,6 +84,13 @@ public class HailService extends Service {
         return PendingIntent.getActivity(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    // Abre la app directo en la pantalla de alerta (también con el celu bloqueado)
+    PendingIntent openAlert(int pct, int min) {
+        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("alert", true).putExtra("pct", pct).putExtra("eta", System.currentTimeMillis() + min * 60000L);
+        return PendingIntent.getActivity(this, 3, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     void startFg() {
         channels();
         Notification n = builder(CH_WATCH).setSmallIcon(android.R.drawable.ic_dialog_alert)
@@ -219,7 +226,7 @@ public class HailService extends Service {
         Notification n = builder(CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("¡GRANIZO en ~" + min + " min!").setContentText("Riesgo " + pct + "%. Refugiate bajo techo.")
             .setPriority(Notification.PRIORITY_MAX).setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(openApp()).setFullScreenIntent(openApp(), true).setAutoCancel(true)
+            .setContentIntent(openAlert(pct, min)).setFullScreenIntent(openAlert(pct, min), true).setAutoCancel(true)
             .addAction(android.R.drawable.ic_lock_silent_mode, "Silenciar", mute).build();
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(2, n);
         final JSONObject cc = c; final int mm = min;
