@@ -102,7 +102,7 @@ function triggerAlert(best, etaMs, force) {
 function updateEta(t, force) {
   clearInterval(etaTimer);
   const tick = () => {
-    const ms = force ? 0 : t - Date.now();
+    const ms = t - Date.now();
     $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
   };
   tick(); etaTimer = setInterval(tick, 1000);
@@ -196,8 +196,23 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { se
 function start() {
   monitoring = true; offline = false; setChip();
   if (NAT) { if (LN) LN.requestPermissions(); if (!localStorage.getItem('granilert_batt')) { localStorage.setItem('granilert_batt', '1'); NAT.ignoreBattery(); } }
-  setWake(); check(); clearInterval(timer); timer = setInterval(check, S.pollSec * 1000);
+  setWake(); check(); pendingAlert(); clearInterval(timer); timer = setInterval(check, S.pollSec * 1000);
 }
+/* Alerta que abrió la app desde la notificación (pantalla bloqueada o app cerrada) */
+async function pendingAlert() {
+  if (!NAT || !NAT.pendingAlert) return;
+  try {
+    const r = await NAT.pendingAlert();
+    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, why: ['Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now())); }
+  } catch (e) {}
+}
+window.addEventListener('granilert-alert', pendingAlert);
+/* Disparo remoto desde probar.html (misma app/navegador, otra pestaña) */
+if ('BroadcastChannel' in window) new BroadcastChannel('granilert-test').onmessage = e => {
+  const d = e.data || {}; if (d.type !== 'alert') return;
+  ctx(); const min = Math.max(0, +d.minutes || 0); etaTarget = Date.now() + min * 60000;
+  closeAlert(); triggerAlert({ p: { t: etaTarget }, why: ['Prueba remota de alerta'] }, min * 60000, true);
+};
 $('btnTest').onclick = () => { ctx(); etaTarget = Date.now() + 8 * 60000; triggerAlert({ p: { t: etaTarget }, why: ['Prueba de alerta'] }, 8 * 60000, true); $('alEta').textContent = '8:00'; };
 
 /* ---------- Ajustes ---------- */
