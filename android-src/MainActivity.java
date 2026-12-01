@@ -70,6 +70,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     public void dismissAlertScreen() {
+        if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
         screenHandler.removeCallbacks(releaseScreen);
         keepScreen(false);
     }

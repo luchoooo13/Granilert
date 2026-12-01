@@ -44,7 +44,9 @@ public class GranilertPlugin extends Plugin {
     }
     @PluginMethod
     public void dismissAlert(PluginCall call) {
-        if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).dismissAlertScreen();
+        try {
+            if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).dismissAlertScreen();
+        } catch (Exception e) { }
         call.resolve();
     }
     @PluginMethod

@@ -170,7 +170,9 @@ function startStrobe() {
   }, 200);
 }
 function silenceAlert() {
-  muted = true; stopSound(); stopStrobe(); if (NAT) NAT.mute(); if (navigator.vibrate) navigator.vibrate(0);
+  muted = true; stopSound(); stopStrobe();
+  if (NAT) { try { const p = NAT.mute(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+  if (navigator.vibrate) navigator.vibrate(0);
 }
 function armIdleMute() {
   clearTimeout(idleMuteTimer);
@@ -178,8 +180,13 @@ function armIdleMute() {
   idleMuteTimer = setTimeout(silenceAlert, 30000);
 }
 function closeAlert() {
+  const wasMuted = muted;
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
-  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) { NAT.mute(); if (NAT.dismissAlert) NAT.dismissAlert(); }
+  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
+  if (NAT) {
+    if (!wasMuted) { try { const p = NAT.mute(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+    try { if (NAT.dismissAlert) { const p = NAT.dismissAlert(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+  }
 }
 $('alClose').onclick = () => { dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };
 ['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => {
