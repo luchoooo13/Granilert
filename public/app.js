@@ -273,13 +273,34 @@ async function setWake() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { setWake(); if (monitoring) check(); } });
 
+/* Android 14+ puede bloquear las alertas a pantalla completa hasta que el
+   usuario concede este acceso especial en Ajustes del sistema. */
+const FULL_SCREEN_PROMPT = 'granilert_full_screen_prompt_v1';
+function renderFullScreenIntentStatus(allowed) {
+  const row = $('fullScreenIntentRow'), hint = $('fullScreenIntentHint');
+  if (!row || !hint) return;
+  row.classList.toggle('hidden', !NAT || allowed);
+  hint.classList.toggle('hidden', !NAT || allowed);
+}
+async function checkFullScreenIntent(openSettings) {
+  if (!NAT || !NAT.fullScreenIntentStatus) return;
+  try {
+    const r = await NAT.fullScreenIntentStatus();
+    const allowed = !r || r.allowed !== false;
+    renderFullScreenIntentStatus(allowed);
+    if (!allowed && openSettings && NAT.openFullScreenIntentSettings) {
+      toast('Habilitá “Permitir pantalla completa” para no perder alertas con el teléfono bloqueado.');
+      localStorage.setItem(FULL_SCREEN_PROMPT, '1');
+      setTimeout(() => { try { const p = NAT.openFullScreenIntentSettings(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }, 500);
+    }
+  } catch (e) {}
+}
+
 function start() {
   monitoring = true; offline = false; setChip();
   if (NAT) {
     if (LN) LN.requestPermissions();
-    if (NAT.fullScreenIntentStatus) NAT.fullScreenIntentStatus().then(r => {
-      if (r && r.allowed === false) toast('Android bloquea pantalla completa. Habilitala en Acceso especial > Pantalla completa.');
-    }).catch(() => {});
+    checkFullScreenIntent(!localStorage.getItem(FULL_SCREEN_PROMPT));
     if (!localStorage.getItem('granilert_batt')) { localStorage.setItem('granilert_batt', '1'); NAT.ignoreBattery(); }
   }
   setWake(); check(); pendingAlert(); clearInterval(timer); timer = setInterval(check, S.pollSec * 1000);
@@ -358,6 +379,11 @@ $('btnClose').onclick = () => $('settings').classList.add('hidden');
 $('sound').addEventListener('change', () => { ctx(); startSound(); setTimeout(stopSound, 1800); });
 
 initSettings();
+if (NAT) {
+  $('btnFullScreenIntent').onclick = () => checkFullScreenIntent(true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkFullScreenIntent(false); });
+  checkFullScreenIntent(false);
+}
 if ('serviceWorker' in navigator && !isNative) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 $('btnReport').onclick = () => learn(1);
