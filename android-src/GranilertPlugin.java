@@ -46,6 +46,8 @@ public class GranilertPlugin extends Plugin {
     @PluginMethod
     public void dismissAlert(PluginCall call) {
         try {
+            MainActivity.clearPendingAlert();
+            getContext().startService(svc("MUTE"));
             if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).dismissAlertScreen();
         } catch (Exception e) { }
         call.resolve();

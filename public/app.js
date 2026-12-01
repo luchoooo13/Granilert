@@ -184,8 +184,10 @@ function closeAlert() {
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
   activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
   if (NAT) {
-    if (!wasMuted) { try { const p = NAT.mute(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
-    try { if (NAT.dismissAlert) { const p = NAT.dismissAlert(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+    try {
+      if (NAT.dismissAlert) { const p = NAT.dismissAlert(); if (p && p.catch) p.catch(() => {}); }
+      else if (!wasMuted) { const p = NAT.mute(); if (p && p.catch) p.catch(() => {}); }
+    } catch (e) {}
   }
 }
 $('alClose').onclick = () => { dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };

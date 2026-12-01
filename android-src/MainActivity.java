@@ -17,6 +17,12 @@ public class MainActivity extends BridgeActivity {
     private final Handler screenHandler = new Handler(Looper.getMainLooper());
     private final Runnable releaseScreen = new Runnable() { public void run() { keepScreen(false); } };
 
+    public static void clearPendingAlert() {
+        alertEta = 0;
+        alertPct = 0;
+        alertTest = false;
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GranilertPlugin.class);
