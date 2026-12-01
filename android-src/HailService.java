@@ -144,7 +144,8 @@ public class HailService extends Service {
     }
 
     void bringAlertToFront(int pct, long etaAt, boolean isTest) {
-        try { startActivity(alertIntent(pct, etaAt, isTest)); } catch (Exception e) { }
+        try { openAlert(pct, etaAt, isTest).send(); }
+        catch (Exception e) { try { startActivity(alertIntent(pct, etaAt, isTest)); } catch (Exception ignored) { } }
     }
 
     void startFg() {
