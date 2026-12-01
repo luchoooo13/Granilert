@@ -35,6 +35,13 @@
     <h2>🧪 Probar alerta</h2>
     <small>Envía una prueba a las apps Granilert conectadas, incluso en otros dispositivos. Cada equipo usa su propio volumen y sonido. No usa datos reales del clima.</small>
 
+    <label>Tipo de alerta
+      <select id="level">
+        <option value="critical">Crítica · abre la alerta y usa alarma fuerte</option>
+        <option value="mild">Leve · llega como notificación y se abre al tocarla</option>
+      </select>
+    </label>
+
     <label>Granizo en: <b><span id="minV">8</span> min</b>
       <input id="min" type="range" min="0" max="30" step="1" value="8">
     </label>
@@ -135,7 +142,8 @@ $('fire').onclick = async () => {
   startSound(true, 'alerta_inminente'); armIdleMute(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
   $('fire').disabled = true;
   try {
-    const r = await fetch('/api/test-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes }) });
+    const level = $('level').value;
+    const r = await fetch('/api/test-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes, level }) });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'No se pudo enviar');
     $('msg').textContent = 'Prueba enviada. Los dispositivos conectados la recibirán en unos segundos.';

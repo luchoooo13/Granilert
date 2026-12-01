@@ -64,12 +64,13 @@ app.post('/api/test-alert', (req, res) => {
   if (now - lastTestBroadcastAt < 5000) return res.status(429).json({ error: 'espera_unos_segundos' });
   const minutes = Number(req.body && req.body.minutes);
   if (!Number.isInteger(minutes) || minutes < 0 || minutes > 30) return res.status(400).json({ error: 'minutos_invalidos' });
+  const level = req.body && req.body.level === 'mild' ? 'mild' : 'critical';
   lastTestBroadcastAt = now;
-  const event = { id: ++testEventId, minutes, at: now + minutes * 60000, createdAt: now };
+  const event = { id: ++testEventId, minutes, level, score: level === 'mild' ? 60 : 100, at: now + minutes * 60000, createdAt: now };
   testEvents.push(event);
   if (testEvents.length > 100) testEvents = testEvents.slice(-100);
   res.set('Cache-Control', 'no-store');
-  res.status(201).json({ ok: true, id: event.id, minutes: event.minutes, at: event.at });
+  res.status(201).json({ ok: true, id: event.id, minutes: event.minutes, level: event.level, at: event.at });
 });
 
 app.get('/api/hail-policy', (_, res) => {

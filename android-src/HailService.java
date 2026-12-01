@@ -144,8 +144,11 @@ public class HailService extends Service {
     }
 
     void bringAlertToFront(int pct, long etaAt, boolean isTest) {
-        try { openAlert(pct, etaAt, isTest).send(); }
-        catch (Exception e) { try { startActivity(alertIntent(pct, etaAt, isTest)); } catch (Exception ignored) { } }
+        try {
+            startActivity(alertIntent(pct, etaAt, isTest).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        } catch (Exception e) {
+            try { openAlert(pct, etaAt, isTest).send(); } catch (Exception ignored) { }
+        }
     }
 
     void startFg() {
@@ -348,7 +351,8 @@ public class HailService extends Service {
                 long at = event.optLong("at", System.currentTimeMillis());
                 if (at < System.currentTimeMillis() - 30000L) continue;
                 int min = (int) Math.max(0, Math.min(30, Math.round((at - System.currentTimeMillis()) / 60000.0)));
-                alert(c, 100, at, true, false);
+                if ("mild".equals(event.optString("level", "critical"))) mildNotification(c, event.optInt("score", 60), at, event.optLong("id", 0L));
+                else alert(c, 100, at, true, false);
             }
             sp.edit().putLong("testCursor", latest).apply();
         } catch (Exception e) { }
@@ -496,7 +500,7 @@ public class HailService extends Service {
             .setContentTitle("Preaviso de granizo leve")
             .setContentText("Riesgo " + pct + "% · estimado en " + min + " min. Este aviso respeta silencio y No molestar.")
             .setCategory(Notification.CATEGORY_EVENT).setPriority(Notification.PRIORITY_DEFAULT)
-            .setContentIntent(openApp()).setAutoCancel(true).setOnlyAlertOnce(true);
+            .setContentIntent(openAlert(pct, etaAt, false)).setAutoCancel(true).setOnlyAlertOnce(true);
         if (Build.VERSION.SDK_INT < 26) b.setSound(sound, attrs);
         if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(Math.max(1000L, etaAt - System.currentTimeMillis()));
         int id = 1000 + (int) (Math.abs(eventId) % 2_000_000_000L);
