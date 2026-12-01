@@ -115,7 +115,7 @@ function triggerAlert(best, etaMs, force, isTest) {
   updateEta(best.p.t);
   startStrobe();
   armIdleMute();
-  if (!inQuiet() && (force || !(NAT && S.bg))) { startSound(alertMaxVolume); if (S.vibrate && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
+  if (!inQuiet() && (force || !(NAT && S.bg))) { startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound); if (S.vibrate && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round(etaMs / 60000)) + ' min!', $('alWhy').textContent);
 }
 function updateEta(t) {
@@ -219,8 +219,8 @@ function speakText(maxVolume) {
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
-async function startSound(maxVolume = false) {
-  stopSound(); ringing = true; const my = token, c = ctx(), b = await buf(S.sound);
+async function startSound(maxVolume = false, soundName = S.sound) {
+  stopSound(); ringing = true; const my = token, c = ctx(), b = await buf(soundName);
   do {
     if (!ringing || my !== token) break;
     await new Promise(res => {

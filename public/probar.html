@@ -96,10 +96,10 @@ function speak(maxVolume = false) {
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
-async function startSound(maxVolume = false) {
+async function startSound(maxVolume = false, soundName = $('snd').value) {
   stopSound(); ringing = true; const my = token;
   try {
-    const c = ctx(), b = await buf($('snd').value);
+    const c = ctx(), b = await buf(soundName);
     do {
       if (!ringing || my !== token) break;
       await new Promise(res => { src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = maxVolume ? 1 : +$('vol').value / 100; src.connect(g); g.connect(c.destination); src.onended = res; src.start(); });
@@ -115,7 +115,7 @@ function armIdleMute() { clearTimeout(idleMuteT); idleMuteT = setTimeout(() => {
 function fire() {
   ctx(); etaT = Date.now() + +$('min').value * 60000;
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  startSound(true); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  startSound(true, 'alerta_inminente'); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
 }
 function closeAlert() { $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); clearTimeout(idleMuteT); if (navigator.vibrate) navigator.vibrate(0); }
 
@@ -132,7 +132,7 @@ $('fire').onclick = async () => {
   const minutes = +$('min').value; stayAtNow = minutes === 0;
   ctx(); etaT = Date.now() + minutes * 60000;
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  startSound(true); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  startSound(true, 'alerta_inminente'); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
   $('fire').disabled = true;
   try {
     const r = await fetch('/api/test-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes }) });

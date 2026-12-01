@@ -585,7 +585,7 @@ public class HailService extends Service {
         if (!ringing) return;
         if (criticalRinging && criticalEtaAt > 0L && System.currentTimeMillis() >= criticalEtaAt) { stopAlarm(); cancelUrgentNotification(); return; }
         try {
-            String soundName = criticalRinging ? "alerta_inminente" : curCfg.optString("sound", "alerta");
+            String soundName = (criticalRinging || maxVolumeRinging) ? "alerta_inminente" : curCfg.optString("sound", "alerta");
             int res = getResources().getIdentifier(soundName, "raw", getPackageName());
             if (res == 0) { speak(); return; }
             if (mp != null) mp.release();
