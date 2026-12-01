@@ -77,7 +77,6 @@
       <input id="volume" type="range" min="10" max="100" step="5">
     </label>
     <div class="two">
-      <button id="btnTest" class="ghost" type="button">🔔 Probar</button>
       <button id="btnReport" class="ghost" type="button">🧊 Cayó granizo</button>
     </div>
     <a class="ghost" href="probar.html">🧪 Página de pruebas de alerta</a>
@@ -85,6 +84,7 @@
 </div>
 
 <div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo">
+  <button id="alClose" class="alertClose" type="button" aria-label="Cerrar alerta">× <span>Cerrar</span></button>
   <div class="waves"><i></i><i></i><i></i></div>
   <div class="alertBox">
     <div class="tag">ALERTA DE GRANIZO</div>
@@ -92,8 +92,6 @@
     <div id="alEta" class="eta">--</div>
     <p id="alWhy"></p>
     <p class="tip">Buscá refugio bajo techo, alejate de ventanas y guardá el auto.</p>
-    <div id="fbRow" class="fb"><button id="fbYes">Cayó granizo</button><button id="fbNo">No cayó</button></div>
-    <div class="actions"><button id="alMute">🔇 Silenciar</button><button id="alOk">Entendido</button></div>
   </div>
 </div>
 

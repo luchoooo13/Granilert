@@ -24,7 +24,7 @@ const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false;
-let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null;
+let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false;
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -49,8 +49,10 @@ async function check() {
     lastFeat = best.x; renderTimeline(a.list);
     $('lastCheck').textContent = 'Act. ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
     renderStatus(best);
-    if (best.s >= S.threshold) triggerAlert(best, Math.max(0, best.p.t - Date.now()));
-    else if (activeKey && best.s < S.threshold - 10) closeAlert();
+    if (!alertIsTest) {
+      if (best.s >= S.threshold && best.p.t > Date.now()) triggerAlert(best, best.p.t - Date.now());
+      else if (activeKey && (best.s < S.threshold - 10 || best.p.t <= Date.now())) { if (best.p.t <= Date.now()) expiredKey = activeKey; closeAlert(); }
+    }
     pushNative(); offline = false; setChip();
   } catch (e) {
     offline = e.message !== 'coords'; setChip();
@@ -90,30 +92,49 @@ function inQuiet() {
   const a = +f[0] * 60 + +f[1], b = +t[0] * 60 + +t[1];
   return a <= b ? m >= a && m < b : m >= a || m < b;
 }
-function triggerAlert(best, etaMs, force) {
-  if (!force && (Date.now() < dismissedUntil || activeKey)) { if (activeKey) updateEta(best.p.t); return; }
-  activeKey = String(best.p.t); muted = false; etaTarget = best.p.t;
-  $('alert').classList.remove('hidden'); $('fbRow').classList.remove('hidden');
+function triggerAlert(best, etaMs, force, isTest) {
+  const key = String(best.p.t);
+  if (!force && (Date.now() < dismissedUntil || activeKey || key === expiredKey || best.p.t <= Date.now())) {
+    if (activeKey) updateEta(etaTarget);
+    return;
+  }
+  activeKey = key; alertIsTest = !!isTest; muted = false; etaTarget = best.p.t;
+  $('alert').classList.remove('hidden');
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
-  updateEta(best.p.t, force);
+  updateEta(best.p.t);
+  armIdleMute();
   if (!inQuiet() && (force || !(NAT && S.bg))) { startSound(); if (S.vibrate && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round(etaMs / 60000)) + ' min!', $('alWhy').textContent);
 }
-function updateEta(t, force) {
+function updateEta(t) {
   clearInterval(etaTimer);
   const tick = () => {
     const ms = t - Date.now();
-    $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+    if (ms <= 0) {
+      $('alEta').textContent = 'AHORA';
+      if (!alertIsTest) { expiredKey = activeKey; closeAlert(); }
+      return;
+    }
+    $('alEta').textContent = Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
   };
-  tick(); etaTimer = setInterval(tick, 1000);
+  tick(); if (t > Date.now()) etaTimer = setInterval(tick, 1000);
+}
+function silenceAlert() {
+  muted = true; stopSound(); if (NAT) NAT.mute(); if (navigator.vibrate) navigator.vibrate(0);
+}
+function armIdleMute() {
+  clearTimeout(idleMuteTimer);
+  if (NAT && NAT.touchAlert) NAT.touchAlert().catch(() => {});
+  idleMuteTimer = setTimeout(silenceAlert, 30000);
 }
 function closeAlert() {
-  $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer);
-  activeKey = null; if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
+  $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
+  activeKey = null; alertIsTest = false; if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
 }
-$('alOk').onclick = () => { dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };
-$('alMute').onclick = () => { muted = true; stopSound(); if (NAT) NAT.mute(); if (navigator.vibrate) navigator.vibrate(0); };
-
+$('alClose').onclick = closeAlert;
+['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => {
+  if (!$('alert').classList.contains('hidden') && !muted) armIdleMute();
+}, { passive: true }));
 async function notify(title, body) {
   try {
     if (LN) {
@@ -203,18 +224,32 @@ async function pendingAlert() {
   if (!NAT || !NAT.pendingAlert) return;
   try {
     const r = await NAT.pendingAlert();
-    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, why: ['Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now())); }
+    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test); }
   } catch (e) {}
 }
 window.addEventListener('granilert-alert', pendingAlert);
-/* Disparo remoto desde probar.html (misma app/navegador, otra pestaña) */
-if ('BroadcastChannel' in window) new BroadcastChannel('granilert-test').onmessage = e => {
-  const d = e.data || {}; if (d.type !== 'alert') return;
-  ctx(); const min = Math.max(0, +d.minutes || 0); etaTarget = Date.now() + min * 60000;
-  closeAlert(); triggerAlert({ p: { t: etaTarget }, why: ['Prueba remota de alerta'] }, min * 60000, true);
-};
-$('btnTest').onclick = () => { ctx(); etaTarget = Date.now() + 8 * 60000; triggerAlert({ p: { t: etaTarget }, why: ['Prueba de alerta'] }, 8 * 60000, true); $('alEta').textContent = '8:00'; };
-
+/* Alertas de prueba publicadas por el servidor, visibles entre dispositivos conectados. */
+let remoteTestCursor = null, remoteTestBusy = false;
+async function pollRemoteTests() {
+  if (remoteTestBusy || !navigator.onLine) return;
+  remoteTestBusy = true;
+  try {
+    const since = remoteTestCursor === null ? 'latest' : encodeURIComponent(remoteTestCursor);
+    const r = await fetch('/api/test-alert?since=' + since, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    remoteTestCursor = data.cursor;
+    for (const event of (data.events || [])) {
+      const target = Number(event.at) || (Date.now() + Math.max(0, Number(event.minutes) || 0) * 60000);
+      etaTarget = target;
+      triggerAlert({ p: { t: target }, why: ['Prueba de alerta enviada desde otro dispositivo'] }, Math.max(0, target - Date.now()), true, true);
+    }
+  } catch (e) { /* La vigilancia meteorológica continúa si el canal de prueba no está disponible. */ }
+  finally { remoteTestBusy = false; }
+}
+pollRemoteTests(); setInterval(pollRemoteTests, 4000);
+document.addEventListener('pointerdown', () => { try { ctx().resume(); } catch (e) {} }, { once: true, passive: true });
+document.addEventListener('keydown', () => { try { ctx().resume(); } catch (e) {} }, { once: true });
 /* ---------- Ajustes ---------- */
 const bind = (id, key, fmt) => {
   const el = $(id), v = $(id + 'V');
@@ -249,8 +284,6 @@ $('sound').addEventListener('change', () => { ctx(); startSound(); setTimeout(st
 initSettings();
 if ('serviceWorker' in navigator && !isNative) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-const fb = y => { learn(y); $('fbRow').classList.add('hidden'); };
-$('fbYes').onclick = () => fb(1); $('fbNo').onclick = () => fb(0);
 $('btnReport').onclick = () => learn(1);
 
 /* ---------- Buscar ciudad ---------- */

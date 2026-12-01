@@ -33,7 +33,7 @@
 <div class="pg">
   <section class="pbox">
     <h2>🧪 Probar alerta</h2>
-    <small>Dispara la pantalla de alerta completa con sonido y voz, sin datos reales del clima. Sirve para chequear volumen, sonido y cómo se ve en tu pantalla.</small>
+    <small>Envía una prueba a las apps Granilert conectadas, incluso en otros dispositivos. Cada equipo usa su propio volumen y sonido. No usa datos reales del clima.</small>
 
     <label>Granizo en: <b><span id="minV">8</span> min</b>
       <input id="min" type="range" min="0" max="30" step="1" value="8">
@@ -60,14 +60,14 @@
     <label class="row"><span>Repetir hasta silenciar</span><input id="rep" type="checkbox" checked></label>
     <label class="row"><span>Vibrar</span><input id="vib" type="checkbox" checked></label>
 
-    <button id="fire" class="fire" type="button">🚨 DISPARAR ALERTA</button>
-    <button id="sendApp" class="ghost" type="button">📲 Disparar en la app abierta (otra pestaña)</button>
+    <button id="fire" class="fire" type="button">🚨 ENVIAR PRUEBA A LOS DISPOSITIVOS</button>
     <small id="msg" class="hint"></small>
   </section>
-  <small class="hint center">Es solo una prueba: no avisa a nadie ni usa el clima real.</small>
+  <small class="hint center">La prueba se envía a todas las instalaciones conectadas a este servidor. Los dispositivos Android deben tener Granilert vigilando y conexión a internet.</small>
 </div>
 
 <div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo (prueba)">
+  <button id="alClose" class="alertClose" type="button" aria-label="Cerrar alerta">× <span>Cerrar</span></button>
   <div class="waves"><i></i><i></i><i></i></div>
   <div class="alertBox">
     <div class="tag">ALERTA DE GRANIZO</div>
@@ -75,14 +75,13 @@
     <div id="alEta" class="eta">--</div>
     <p id="alWhy">Prueba de alerta</p>
     <p class="tip">Buscá refugio bajo techo, alejate de ventanas y guardá el auto.</p>
-    <div class="actions"><button id="alMute">🔇 Silenciar</button><button id="alOk">Entendido</button></div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const $ = id => document.getElementById(id);
-let ac = null, ringing = false, token = 0, src = null, etaT = 0, etaI = null; const bufs = {};
+let ac = null, ringing = false, token = 0, src = null, etaT = 0, etaI = null, idleMuteT = null, stayAtNow = false; const bufs = {};
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
 try { const S = JSON.parse(localStorage.getItem('granilert') || '{}'); if (S.sound) $('snd').value = S.sound; if (S.volume) { $('vol').value = S.volume; } } catch (e) {}
 
@@ -111,27 +110,39 @@ async function startSound() {
 }
 function stopSound() { ringing = false; token++; try { src && src.stop(); } catch (e) {} src = null; try { speechSynthesis.cancel(); } catch (e) {} }
 
-function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); }
+function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); if (ms <= 0 && !stayAtNow) closeAlert(); }
+function armIdleMute() { clearTimeout(idleMuteT); idleMuteT = setTimeout(() => { stopSound(); if (navigator.vibrate) navigator.vibrate(0); }, 30000); }
 function fire() {
   ctx(); etaT = Date.now() + +$('min').value * 60000;
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  startSound(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  startSound(); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
 }
-function closeAlert() { $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); if (navigator.vibrate) navigator.vibrate(0); }
+function closeAlert() { $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); clearTimeout(idleMuteT); if (navigator.vibrate) navigator.vibrate(0); }
 
 $('fire').onclick = fire;
-$('alOk').onclick = closeAlert;
-$('alMute').onclick = () => { stopSound(); if (navigator.vibrate) navigator.vibrate(0); };
+$('alClose').onclick = closeAlert;
+['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => { if (!$('alert').classList.contains('hidden') && ringing) armIdleMute(); }, { passive: true }));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAlert(); });
 $('min').oninput = () => { $('minV').textContent = $('min').value; };
 $('vol').oninput = () => { $('volV').textContent = $('vol').value; };
 $('volV').textContent = $('vol').value;
 document.querySelectorAll('.presets button').forEach(b => b.onclick = () => { $('min').value = b.dataset.m; $('minV').textContent = b.dataset.m; });
 $('snd').onchange = () => { ctx(); startSound(); setTimeout(() => { if (!$('alert').classList.contains('hidden')) return; stopSound(); }, 1800); };
-$('sendApp').onclick = () => {
-  if (!('BroadcastChannel' in window)) return toast('Este navegador no permite enviar a otra pestaña');
-  new BroadcastChannel('granilert-test').postMessage({ type: 'alert', minutes: +$('min').value });
-  $('msg').textContent = 'Enviado. Si la app está abierta en otra pestaña de este mismo navegador, muestra la alerta ahí.';
+$('fire').onclick = async () => {
+  const minutes = +$('min').value; stayAtNow = minutes === 0;
+  ctx(); etaT = Date.now() + minutes * 60000;
+  $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
+  startSound(); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  $('fire').disabled = true;
+  try {
+    const r = await fetch('/api/test-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'No se pudo enviar');
+    $('msg').textContent = 'Prueba enviada. Los dispositivos conectados la recibirán en unos segundos.';
+  } catch (e) {
+    $('msg').textContent = 'No se pudo enviar la prueba al servidor. Revisá la conexión e intentá de nuevo.';
+    toast(e.message || 'Error de conexión');
+  } finally { setTimeout(() => { $('fire').disabled = false; }, 5000); }
 };
 </script>
 </body>

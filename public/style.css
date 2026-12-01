@@ -65,19 +65,17 @@ input[type=checkbox]:checked{background:var(--ok)}input[type=checkbox]:checked::
 .eta{font-size:clamp(56px,min(24vw,17dvh),132px);font-weight:900;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 6px 30px rgba(0,0,0,.5)}
 #alWhy{font-size:clamp(14px,2.3dvh,19px);line-height:1.35;opacity:.95;overflow-wrap:anywhere}
 .tip{font-size:clamp(13px,2.1dvh,17px);line-height:1.35;font-weight:600;opacity:.92;overflow-wrap:anywhere}
-.fb,.actions{display:flex;gap:clamp(8px,2vw,12px);width:100%}
-.fb button{flex:1;min-height:clamp(40px,6.2dvh,54px);padding:0 10px;border-radius:12px;border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.2);color:#fff;font-size:clamp(13px,2dvh,16px)}
-.actions button{flex:1;min-height:clamp(46px,8dvh,68px);padding:0 12px;border-radius:16px;border:0;font-weight:800;font-size:clamp(14px,2.3dvh,18px)}
-#alMute{background:rgba(0,0,0,.4);color:#fff}#alOk{background:#fff;color:#b00010}
+.alertClose{position:fixed;z-index:102;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));display:flex;align-items:center;gap:7px;padding:10px 14px;border:1px solid rgba(255,255,255,.55);border-radius:999px;background:rgba(0,0,0,.42);color:#fff;font-weight:800;font-size:15px;box-shadow:0 4px 20px rgba(0,0,0,.25)}
+.alertClose:first-letter{font-size:23px;line-height:16px}
 /* Horizontal / pantalla baja: dos columnas para que entre todo sin scroll */
 @media (orientation:landscape) and (max-height:520px){
-  .alertBox{display:grid;grid-template-columns:1fr 1.1fr;grid-template-areas:"t t" "i w" "e p" "e f" "e a";align-items:center;column-gap:clamp(16px,4vw,40px);max-width:min(900px,100%)}
+  .alertBox{display:grid;grid-template-columns:1fr 1.1fr;grid-template-areas:"t t" "i w" "e p";align-items:center;column-gap:clamp(16px,4vw,40px);max-width:min(900px,100%)}
   .tag{grid-area:t;justify-self:center}.alertIcon{grid-area:i;font-size:clamp(34px,16dvh,72px)}
   .eta{grid-area:e;font-size:clamp(48px,min(18vw,34dvh),120px)}
-  #alWhy{grid-area:w}.tip{grid-area:p}.fb{grid-area:f}.actions{grid-area:a}
+  #alWhy{grid-area:w}.tip{grid-area:p}
 }
 a.ghost{display:block;text-align:center;text-decoration:none;color:inherit;margin-top:10px}
-@keyframes flash{to{filter:brightness(.62)}}
+@keyframes flash{from{filter:brightness(1)}to{filter:brightness(.4)}}
 .waves{position:absolute;left:50%;top:38%}
 .waves i{position:absolute;left:-50vmin;top:-50vmin;width:100vmin;height:100vmin;border-radius:50%;border:3px solid rgba(255,255,255,.55);opacity:0;animation:ripple 2.4s ease-out infinite}
 .waves i:nth-child(2){animation-delay:.8s}.waves i:nth-child(3){animation-delay:1.6s}

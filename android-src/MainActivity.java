@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     // Datos de la alerta que abrió la app (los lee GranilertPlugin.pendingAlert)
     public static long alertEta = 0;
     public static int alertPct = 0;
+    public static boolean alertTest = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -44,6 +45,7 @@ public class MainActivity extends BridgeActivity {
         if (i != null && i.getBooleanExtra("alert", false)) {
             alertEta = i.getLongExtra("eta", 0);
             alertPct = i.getIntExtra("pct", 0);
+            alertTest = i.getBooleanExtra("test", false);
             i.removeExtra("alert");
             overLock(true);
         }

@@ -36,6 +36,11 @@ public class GranilertPlugin extends Plugin {
         getContext().startService(svc("MUTE"));
         call.resolve();
     }
+    @PluginMethod
+    public void touchAlert(PluginCall call) {
+        getContext().startService(svc("TOUCH"));
+        call.resolve();
+    }
 
     // La web pregunta si la app se abrió desde una alerta; devuelve los datos una sola vez
     @PluginMethod
@@ -44,7 +49,9 @@ public class GranilertPlugin extends Plugin {
         if (MainActivity.alertEta > 0) {
             r.put("eta", MainActivity.alertEta);
             r.put("pct", MainActivity.alertPct);
+            r.put("test", MainActivity.alertTest);
             MainActivity.alertEta = 0;
+            MainActivity.alertTest = false;
         }
         call.resolve(r);
     }
