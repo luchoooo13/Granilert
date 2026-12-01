@@ -69,7 +69,7 @@ public class HailService extends Service {
     final Runnable torchR = new Runnable() { public void run() {
         if (!ringing || curCfg == null || !curCfg.optBoolean("flash", false)) { stopTorch(); return; }
         setTorch(!torchOn);
-        if (torchCameraId != null && ringing && curCfg != null && curCfg.optBoolean("flash", false)) main.postDelayed(this, 500L);
+        if (torchCameraId != null && ringing && curCfg != null && curCfg.optBoolean("flash", false)) main.postDelayed(this, 200L);
     } };
     final Runnable testPollR = new Runnable() { public void run() {
         new Thread(new Runnable() { public void run() {

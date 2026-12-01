@@ -167,7 +167,7 @@ function startStrobe() {
     try { strobeState = !strobeState; await browserTorch(strobeState); }
     catch (e) { stopStrobe(); toast(e.message || 'No se pudo activar el flash de cámara'); }
     finally { strobeBusy = false; }
-  }, 500);
+  }, 200);
 }
 function silenceAlert() {
   muted = true; stopSound(); stopStrobe(); if (NAT) NAT.mute(); if (navigator.vibrate) navigator.vibrate(0);
