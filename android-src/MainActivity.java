@@ -14,13 +14,17 @@ public class MainActivity extends BridgeActivity {
     public static long alertEta = 0;
     public static int alertPct = 0;
     public static boolean alertTest = false;
+    public static boolean alertCritical = false;
     private final Handler screenHandler = new Handler(Looper.getMainLooper());
-    private final Runnable releaseScreen = new Runnable() { public void run() { keepScreen(false); } };
+    private final Runnable releaseScreen = new Runnable() { public void run() { keepScreen(false); setAlertBrightness(false); } };
+    private float previousBrightness = -1f;
+    private boolean brightnessRaised = false;
 
     public static void clearPendingAlert() {
         alertEta = 0;
         alertPct = 0;
         alertTest = false;
+        alertCritical = false;
     }
 
     @Override
@@ -56,8 +60,10 @@ public class MainActivity extends BridgeActivity {
             alertEta = i.getLongExtra("eta", 0);
             alertPct = i.getIntExtra("pct", 0);
             alertTest = i.getBooleanExtra("test", false);
+            alertCritical = i.getBooleanExtra("critical", alertTest);
             i.removeExtra("alert");
             overLock(true);
+            setAlertBrightness(alertCritical);
             keepScreenUntil(alertEta);
         }
     }
@@ -67,7 +73,7 @@ public class MainActivity extends BridgeActivity {
         keepScreen(true);
         long delay = etaAt - System.currentTimeMillis();
         if (delay > 0) screenHandler.postDelayed(releaseScreen, delay);
-        else keepScreen(false);
+        else { keepScreen(false); setAlertBrightness(false); }
     }
 
     private void keepScreen(boolean on) {
@@ -79,6 +85,24 @@ public class MainActivity extends BridgeActivity {
         if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
         screenHandler.removeCallbacks(releaseScreen);
         keepScreen(false);
+        setAlertBrightness(false);
+    }
+
+    public void setAlertBrightness(boolean on) {
+        if (on) {
+            if (brightnessRaised) return;
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            previousBrightness = lp.screenBrightness;
+            lp.screenBrightness = 1.0f;
+            getWindow().setAttributes(lp);
+            brightnessRaised = true;
+        } else if (brightnessRaised) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = previousBrightness;
+            getWindow().setAttributes(lp);
+            previousBrightness = -1f;
+            brightnessRaised = false;
+        }
     }
 
     private void overLock(boolean on) {

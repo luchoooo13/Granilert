@@ -132,22 +132,22 @@ public class HailService extends Service {
         return PendingIntent.getActivity(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    Intent alertIntent(int pct, long etaAt, boolean isTest) {
+    Intent alertIntent(int pct, long etaAt, boolean isTest, boolean critical) {
         return new Intent(this, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("alert", true).putExtra("pct", pct).putExtra("eta", etaAt).putExtra("test", isTest);
+            .putExtra("alert", true).putExtra("pct", pct).putExtra("eta", etaAt).putExtra("test", isTest).putExtra("critical", critical);
     }
 
     // Abre la app directo en la pantalla de alerta (también con el celu bloqueado)
-    PendingIntent openAlert(int pct, long etaAt, boolean isTest) {
-        return PendingIntent.getActivity(this, 3, alertIntent(pct, etaAt, isTest), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    PendingIntent openAlert(int pct, long etaAt, boolean isTest, boolean critical) {
+        return PendingIntent.getActivity(this, 3, alertIntent(pct, etaAt, isTest, critical), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     void bringAlertToFront(int pct, long etaAt, boolean isTest) {
         try {
-            startActivity(alertIntent(pct, etaAt, isTest).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            startActivity(alertIntent(pct, etaAt, isTest, true).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
         } catch (Exception e) {
-            try { openAlert(pct, etaAt, isTest).send(); } catch (Exception ignored) { }
+            try { openAlert(pct, etaAt, isTest, true).send(); } catch (Exception ignored) { }
         }
     }
 
@@ -178,7 +178,7 @@ public class HailService extends Service {
         int poll = 120;
         try {
             JSONObject c = new JSONObject(getSharedPreferences("g", 0).getString("cfg", "{}"));
-            poll = c.optInt("pollSec", 120);
+            poll = c.optInt("pollSec", 30);
             checkRemoteTests(c);
             double[] r = analyze(c);
             long now = System.currentTimeMillis();
@@ -482,7 +482,7 @@ public class HailService extends Service {
             .setContentTitle((isTest ? "PRUEBA · " : "") + "¡GRANIZO en ~" + min + " min!").setContentText("Riesgo " + pct + "%. Refugiate bajo techo.")
             .setPriority(Notification.PRIORITY_MAX).setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setWhen(System.currentTimeMillis()).setShowWhen(false)
-            .setContentIntent(openAlert(pct, etaAt, isTest)).setFullScreenIntent(openAlert(pct, etaAt, isTest), true).setAutoCancel(true).setOngoing(true).build();
+            .setContentIntent(openAlert(pct, etaAt, isTest, critical || isTest)).setFullScreenIntent(openAlert(pct, etaAt, isTest, critical || isTest), true).setAutoCancel(true).setOngoing(true).build();
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(2, n);
         if (critical || isTest) bringAlertToFront(pct, etaAt, isTest);
         final JSONObject cc = c; final long at = etaAt; final boolean urgent = critical; final boolean loud = critical || isTest;
@@ -500,7 +500,7 @@ public class HailService extends Service {
             .setContentTitle("Preaviso de granizo leve")
             .setContentText("Riesgo " + pct + "% · estimado en " + min + " min. Tocá para ver la alerta completa.")
             .setCategory(Notification.CATEGORY_EVENT).setPriority(Notification.PRIORITY_DEFAULT)
-            .setContentIntent(openAlert(pct, etaAt, false)).setAutoCancel(true).setOnlyAlertOnce(true);
+            .setContentIntent(openAlert(pct, etaAt, false, false)).setAutoCancel(true).setOnlyAlertOnce(true);
         if (Build.VERSION.SDK_INT < 26) b.setSound(sound, attrs);
         if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(Math.max(1000L, etaAt - System.currentTimeMillis()));
         int id = 1000 + (int) (Math.abs(eventId) % 2_000_000_000L);

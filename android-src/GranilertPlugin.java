@@ -41,6 +41,7 @@ public class GranilertPlugin extends Plugin {
     @PluginMethod
     public void mute(PluginCall call) {
         getContext().startService(svc("MUTE"));
+        if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).setAlertBrightness(false);
         call.resolve();
     }
     @PluginMethod
@@ -116,10 +117,22 @@ public class GranilertPlugin extends Plugin {
             r.put("eta", MainActivity.alertEta);
             r.put("pct", MainActivity.alertPct);
             r.put("test", MainActivity.alertTest);
+            r.put("critical", MainActivity.alertCritical);
             MainActivity.alertEta = 0;
             MainActivity.alertTest = false;
-        }
+            MainActivity.alertCritical = false;
+            }
         call.resolve(r);
+    }
+
+    @PluginMethod
+    public void setAlertBrightness(PluginCall call) {
+        try {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).setAlertBrightness(call.getBoolean("enabled", false));
+            }
+        } catch (Exception e) { }
+        call.resolve();
     }
 
     @PluginMethod

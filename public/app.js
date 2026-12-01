@@ -2,11 +2,11 @@
 const $ = id => document.getElementById(id);
 const DEF = {
   useGps: 0, name: 'Buenos Aires', lat: -34.6037, lon: -58.3816,
-  minutes: 10, threshold: 50, bg: true, learn: true, pollSec: 120,
+  minutes: 10, threshold: 50, bg: true, learn: true, pollSec: 30,
   sound: 'alerta', voice: true, volume: 80, repeat: true, vibrate: true, notify: true,
   wake: false, quiet: false, quietFrom: '23:00', quietTo: '07:00', cooldown: 30, flash: false
 };
-const FIX = { minutes: 15, pollSec: 60, cooldown: 20, voice: true, repeat: true, vibrate: true, notify: true, bg: true, learn: true, wake: true, quiet: false };
+const FIX = { minutes: 15, pollSec: 30, cooldown: 20, voice: true, repeat: true, vibrate: true, notify: true, bg: true, learn: true, wake: true, quiet: false };
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('granilert') || '{}'), FIX);
 const save = () => localStorage.setItem('granilert', JSON.stringify(S));
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
@@ -29,7 +29,7 @@ const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false;
-let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false;
+let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -102,13 +102,17 @@ function inQuiet() {
   const a = +f[0] * 60 + +f[1], b = +t[0] * 60 + +t[1];
   return a <= b ? m >= a && m < b : m >= a || m < b;
 }
-function triggerAlert(best, etaMs, force, isTest, fromNotification, silent) {
+function setNativeAlertBrightness(on) {
+  if (!NAT || !NAT.setAlertBrightness) return;
+  try { const p = NAT.setAlertBrightness({ enabled: !!on }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, criticalOverride) {
   const key = String(best.p.t);
   if (!force && !fromNotification && (Date.now() < dismissedUntil || activeKey || key === expiredKey || best.p.t <= Date.now())) {
     if (activeKey) updateEta(etaTarget);
     return;
   }
-  activeKey = key; alertIsTest = !!isTest; alertMaxVolume = !!isTest || etaMs <= 5 * 60 * 1000; muted = false; etaTarget = best.p.t;
+  activeKey = key; alertIsTest = !!isTest; alertMaxVolume = criticalOverride == null ? (!!isTest || etaMs <= 5 * 60 * 1000) : !!criticalOverride; muted = false; etaTarget = best.p.t; etaSpan = Math.max(1000, etaMs);
   $('alert').classList.remove('hidden');
   $('alert').classList.toggle('is-test', !!isTest);
   $('alTag').textContent = isTest ? 'SIMULACRO' : 'ALERTA DE GRANIZO';
@@ -117,6 +121,7 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent) {
   $('alTime').textContent = new Date(best.p.t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
   $('alPlace').textContent = S.name || 'Tu ubicación';
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
+  setNativeAlertBrightness(alertMaxVolume && !silent);
   updateEta(best.p.t);
   startStrobe();
   armIdleMute();
@@ -130,9 +135,12 @@ function updateEta(t) {
     const ms = t - Date.now();
     if (ms <= 0) {
       $('alEta').textContent = 'AHORA';
+      $('alert').style.setProperty('--eta-ring', '0deg');
+      setNativeAlertBrightness(false);
       return;
     }
     $('alEta').textContent = Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+    $('alert').style.setProperty('--eta-ring', Math.max(0, Math.min(360, ms / Math.max(1000, etaSpan) * 360)) + 'deg');
   };
   tick(); if (t > Date.now()) etaTimer = setInterval(tick, 1000);
 }
@@ -187,7 +195,7 @@ function armIdleMute() {
 function closeAlert() {
   const wasMuted = muted;
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
-  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
+  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
   if (NAT) {
     try {
       if (NAT.dismissAlert) { const p = NAT.dismissAlert(); if (p && p.catch) p.catch(() => {}); }
@@ -315,7 +323,7 @@ async function pendingAlert() {
   if (!NAT || !NAT.pendingAlert) return;
   try {
     const r = await NAT.pendingAlert();
-    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, s: Number(r.pct) || 0, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test, true); }
+    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, s: Number(r.pct) || 0, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test, true, false, r.critical !== undefined ? !!r.critical : !!r.test); }
   } catch (e) {}
 }
 window.addEventListener('granilert-alert', pendingAlert);
@@ -334,7 +342,7 @@ async function pollRemoteTests() {
       const target = Number(event.at) || (Date.now() + Math.max(0, Number(event.minutes) || 0) * 60000);
       etaTarget = target;
       const mild = event.level === 'mild';
-      triggerAlert({ p: { t: target }, s: Number(event.score) || (mild ? 60 : 100), why: [mild ? 'Prueba leve enviada desde otro dispositivo' : 'Prueba de alerta enviada desde otro dispositivo'] }, Math.max(0, target - Date.now()), true, true, false, mild);
+      triggerAlert({ p: { t: target }, s: Number(event.score) || (mild ? 60 : 100), why: [mild ? 'Prueba leve enviada desde otro dispositivo' : 'Prueba de alerta enviada desde otro dispositivo'] }, Math.max(0, target - Date.now()), true, true, false, mild, !mild);
     }
   } catch (e) { /* La vigilancia meteorológica continúa si el canal de prueba no está disponible. */ }
   finally { remoteTestBusy = false; }

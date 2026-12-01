@@ -93,11 +93,13 @@
   <button id="alClose" class="alertClose" type="button" aria-label="Apagar alarma">× <span>Apagar alarma</span></button>
   <div class="waves"><i></i><i></i><i></i></div>
   <div class="alertBox">
-    <div id="alTag" class="tag">ALERTA DE GRANIZO</div>
-    <div class="alertIcon" aria-hidden="true">🧊</div>
+    <div class="alertBanner">
+      <div class="alertIcon" aria-hidden="true">⚠</div>
+      <div><strong id="alTag">ALERTA DE GRANIZO</strong><span>PROTEGETE AHORA</span></div>
+    </div>
     <div class="etaWrap">
-      <div id="alEta" class="eta">--</div>
-      <div class="etaCaption">tiempo estimado</div>
+      <div class="countdownRing"><div id="alEta" class="eta">--</div><div class="etaCaption">MIN:SEG</div></div>
+      <div class="etaLabel">TIEMPO RESTANTE</div>
     </div>
     <p id="alWhy" class="alertWhy"></p>
     <div class="alertMeta" aria-label="Datos rápidos de la alerta">
