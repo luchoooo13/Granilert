@@ -6,7 +6,8 @@ const DEF = {
   sound: 'alerta', voice: true, volume: 80, repeat: true, vibrate: true, notify: true,
   wake: false, quiet: false, quietFrom: '23:00', quietTo: '07:00', cooldown: 30
 };
-let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('granilert') || '{}'));
+const FIX = { minutes: 15, pollSec: 60, cooldown: 20, voice: true, repeat: true, vibrate: true, notify: true, bg: true, learn: true, wake: true, quiet: false };
+let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('granilert') || '{}'), FIX);
 const save = () => localStorage.setItem('granilert', JSON.stringify(S));
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
 let checking = false, offline = false;
@@ -33,7 +34,7 @@ function pushNative() {
   if (!NAT || !monitoring || !S.bg || S.lastLat == null) return;
   NAT.start({ cfg: JSON.stringify({ lat: S.lastLat, lon: S.lastLon, minutes: S.minutes, threshold: S.threshold, pollSec: S.pollSec, sound: S.sound, voice: S.voice, volume: S.volume, vibrate: S.vibrate, quiet: S.quiet, quietFrom: S.quietFrom, quietTo: S.quietTo, cooldown: S.cooldown, w: M.w, b: M.b }) }).catch(() => {});
 }
-function showModel() { $('modelInfo').textContent = M.n ? 'Modelo ajustado con ' + M.n + ' reporte' + (M.n === 1 ? '' : 's') + '.' : 'Todavía sin reportes: usa los pesos iniciales.'; }
+function showModel() {}
 function learn(y) {
   if (!lastFeat) return toast('Activá la vigilancia primero para poder reportar');
   if (!S.learn) return toast('El aprendizaje está desactivado en Ajustes');
@@ -62,11 +63,11 @@ async function check() {
 function renderStatus(b) {
   const st = $('status'), pct = b.s;
   st.className = pct >= S.threshold ? 'bad' : pct >= S.threshold * 0.6 ? 'warn' : 'ok';
-  $('stIcon').textContent = st.className === 'bad' ? '!' : st.className === 'warn' ? '≈' : '✓';
+  $('stIcon').textContent = pct + '%';
   $('stTitle').textContent = st.className === 'bad' ? '¡Granizo inminente!' : st.className === 'warn' ? 'Vigilancia' : 'Sin granizo';
   $('stSub').textContent = st.className === 'ok' ? 'Sin riesgo en los próximos ' + S.minutes + ' min' : (b.why[0] || 'Condiciones inestables');
   st.style.setProperty('--p', pct);
-  $('scoreTxt').textContent = 'Riesgo ' + pct + ' / 100 · umbral ' + S.threshold;
+  $('scoreTxt').textContent = 'Alerta desde ' + S.threshold + '% · ventana de ' + S.minutes + ' min';
 }
 function renderTimeline(arr) {
   const el = $('timeline'), lb = $('tlLabels'); el.innerHTML = ''; lb.innerHTML = '';
@@ -193,20 +194,10 @@ async function setWake() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { setWake(); if (monitoring) check(); } });
 
 function start() {
-  ctx(); // desbloquea audio con el gesto
-  monitoring = true; offline = false; setChip(); localStorage.setItem('granilert_on', '1');
-  $('btnStart').textContent = 'VIGILANCIA ACTIVA · TOCAR PARA PAUSAR'; $('btnStart').classList.add('on');
-  $('stSub').textContent = 'Consultando…';
-  if (NAT && S.bg) { if (LN) LN.requestPermissions(); NAT.ignoreBattery(); }
+  monitoring = true; offline = false; setChip();
+  if (NAT) { if (LN) LN.requestPermissions(); if (!localStorage.getItem('granilert_batt')) { localStorage.setItem('granilert_batt', '1'); NAT.ignoreBattery(); } }
   setWake(); check(); clearInterval(timer); timer = setInterval(check, S.pollSec * 1000);
-  if (S.notify && !LN && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
 }
-function stop() {
-  monitoring = false; offline = false; setChip(); localStorage.removeItem('granilert_on'); if (NAT) NAT.stop(); clearInterval(timer); closeAlert(); setWake();
-  $('btnStart').textContent = 'ACTIVAR VIGILANCIA'; $('btnStart').classList.remove('on');
-  $('stSub').textContent = 'Vigilancia pausada';
-}
-$('btnStart').onclick = () => monitoring ? stop() : start();
 $('btnTest').onclick = () => { ctx(); etaTarget = Date.now() + 8 * 60000; triggerAlert({ p: { t: etaTarget }, why: ['Prueba de alerta'] }, 8 * 60000, true); $('alEta').textContent = '8:00'; };
 
 /* ---------- Ajustes ---------- */
@@ -223,30 +214,25 @@ const bind = (id, key, fmt) => {
 function onChange(key) {
   if (key === 'pollSec' && monitoring) { clearInterval(timer); timer = setInterval(check, S.pollSec * 1000); }
   if (key === 'wake') setWake();
-  if (['useGps', 'lat', 'lon', 'locNameIn', 'name'].includes(key)) { lastCoords = null; showLoc(); if (monitoring) check(); }
+  if (['useGps', 'lat', 'lon', 'name'].includes(key)) { lastCoords = null; showLoc(); if (monitoring) check(); }
   if (key === 'quiet') $('quietRow').style.display = S.quiet ? '' : 'none';
   if (key === 'minutes' || key === 'threshold') { if (monitoring) check(); }
 }
-function showLoc() { $('locName').textContent = +S.useGps ? 'GPS' : S.name; $('manualLoc').style.display = +S.useGps ? 'none' : ''; }
+function showLoc() { $('locName').textContent = +S.useGps ? 'Mi ubicación' : S.name; $('manualLoc').style.display = +S.useGps ? 'none' : ''; }
 function initSettings() {
-  bind('useGps', 'useGps'); bind('locNameIn', 'name'); bind('lat', 'lat'); bind('lon', 'lon');
-  bind('minutes', 'minutes'); bind('threshold', 'threshold'); bind('pollSec', 'pollSec');
-  bind('sound', 'sound'); bind('volume', 'volume'); bind('repeat', 'repeat'); bind('vibrate', 'vibrate');
-  bind('notify', 'notify'); bind('wake', 'wake'); bind('quiet', 'quiet');
-  bind('voice', 'voice'); bind('bg', 'bg'); bind('learn', 'learn'); bind('quietFrom', 'quietFrom'); bind('quietTo', 'quietTo'); bind('cooldown', 'cooldown');
-  $('useGps').value = String(S.useGps);
-  $('useGps').onchange = () => { S.useGps = +$('useGps').value; save(); onChange('useGps'); };
-  $('quietRow').style.display = S.quiet ? '' : 'none';
-  showLoc();
+  bind('sound', 'sound'); bind('volume', 'volume');
+  $('useGps').checked = !!+S.useGps;
+  $('useGps').onchange = () => { S.useGps = $('useGps').checked ? 1 : 0; save(); onChange('useGps'); };
+  const sens = () => document.querySelectorAll('#sens button').forEach(b => b.classList.toggle('on', +b.dataset.th === +S.threshold));
+  document.querySelectorAll('#sens button').forEach(b => b.onclick = () => { S.threshold = +b.dataset.th; save(); sens(); onChange('threshold'); });
+  sens(); showLoc();
 }
 $('btnSettings').onclick = () => $('settings').classList.remove('hidden');
 $('btnClose').onclick = () => $('settings').classList.add('hidden');
-$('btnReset').onclick = () => { if (confirm('¿Restablecer ajustes?')) { S = Object.assign({}, DEF); save(); initSettings(); toast('Ajustes restablecidos'); } };
 $('sound').addEventListener('change', () => { ctx(); startSound(); setTimeout(stopSound, 1800); });
 
 initSettings();
 if ('serviceWorker' in navigator && !isNative) navigator.serviceWorker.register('sw.js').catch(() => {});
-if (localStorage.getItem('granilert_on')) { $('btnStart').textContent = 'TOCAR PARA REANUDAR VIGILANCIA'; }
 
 const fb = y => { learn(y); $('fbRow').classList.add('hidden'); };
 $('fbYes').onclick = () => fb(1); $('fbNo').onclick = () => fb(0);
@@ -267,8 +253,7 @@ async function searchCity() {
       b.textContent = [c.name, c.admin1, c.country].filter(Boolean).join(', ');
       b.onclick = () => {
         S.name = c.name; S.lat = +c.latitude.toFixed(4); S.lon = +c.longitude.toFixed(4); save();
-        $('locNameIn').value = S.name; $('lat').value = S.lat; $('lon').value = S.lon;
-        box.textContent = ''; $('citySearch').value = ''; onChange('lat'); toast('Ubicación: ' + S.name);
+        box.textContent = ''; $('citySearch').value = ''; onChange('lat'); showLoc(); toast('Ubicación: ' + S.name);
       };
       box.appendChild(b);
     });
@@ -278,7 +263,9 @@ $('btnCity').onclick = searchCity;
 $('citySearch').onkeydown = e => { if (e.key === 'Enter') searchCity(); };
 
 /* ---------- Extras ---------- */
-$('btnResetModel').onclick = () => { if (confirm('¿Reiniciar lo que aprendió la IA?')) { M = Detector.prior(); saveM(); showModel(); pushNative(); toast('Aprendizaje reiniciado'); } };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('settings').classList.add('hidden'); });
 window.addEventListener('online', () => { if (monitoring) check(); });
-showModel(); setChip();
+setChip();
+// Siempre activa: arranca sola al abrir; el primer toque desbloquea audio y notificaciones web
+start();
+document.addEventListener('pointerdown', () => { ctx(); if (!LN && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
