@@ -132,11 +132,19 @@ public class HailService extends Service {
         return PendingIntent.getActivity(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    Intent alertIntent(int pct, long etaAt, boolean isTest) {
+        return new Intent(this, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("alert", true).putExtra("pct", pct).putExtra("eta", etaAt).putExtra("test", isTest);
+    }
+
     // Abre la app directo en la pantalla de alerta (también con el celu bloqueado)
     PendingIntent openAlert(int pct, long etaAt, boolean isTest) {
-        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("alert", true).putExtra("pct", pct).putExtra("eta", etaAt).putExtra("test", isTest);
-        return PendingIntent.getActivity(this, 3, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(this, 3, alertIntent(pct, etaAt, isTest), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    void bringAlertToFront(int pct, long etaAt, boolean isTest) {
+        try { startActivity(alertIntent(pct, etaAt, isTest)); } catch (Exception e) { }
     }
 
     void startFg() {
@@ -470,6 +478,7 @@ public class HailService extends Service {
             .setPriority(Notification.PRIORITY_MAX).setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(openAlert(pct, etaAt, isTest)).setFullScreenIntent(openAlert(pct, etaAt, isTest), true).setAutoCancel(true).build();
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(2, n);
+        if (critical || isTest) bringAlertToFront(pct, etaAt, isTest);
         final JSONObject cc = c; final long at = etaAt; final boolean urgent = critical; final boolean loud = critical || isTest;
         main.post(new Runnable() { public void run() { playAlarm(cc, at, urgent, loud); } });
     }
