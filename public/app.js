@@ -76,6 +76,8 @@ function renderStatus(b) {
   const st = $('status'), pct = b.s;
   st.className = pct >= S.threshold ? 'bad' : pct >= S.threshold * 0.6 ? 'warn' : 'ok';
   $('stIcon').textContent = pct + '%';
+  $('statusBadge').textContent = st.className === 'bad' ? 'ALERTA' : st.className === 'warn' ? 'VIGILANCIA' : 'ESTABLE';
+  $('scoreBarFill').style.width = Math.max(2, pct) + '%';
   $('stTitle').textContent = st.className === 'bad' ? '¡Granizo inminente!' : st.className === 'warn' ? 'Vigilancia' : 'Sin granizo';
   $('stSub').textContent = st.className === 'ok' ? 'Sin riesgo en los próximos ' + S.minutes + ' min' : (b.why[0] || 'Condiciones inestables');
   st.style.setProperty('--p', pct);
@@ -106,6 +108,23 @@ function setNativeAlertBrightness(on) {
   if (!NAT || !NAT.setAlertBrightness) return;
   try { const p = NAT.setAlertBrightness({ enabled: !!on }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
+function updateAlertDetails(best) {
+  const lat = Number(lastCoords && lastCoords.lat), lon = Number(lastCoords && lastCoords.lon);
+  const fallbackLat = Number(S.lat), fallbackLon = Number(S.lon);
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  const mapLat = hasCoords ? lat : fallbackLat, mapLon = hasCoords ? lon : fallbackLon;
+  $('detailRisk').textContent = Number.isFinite(Number(best.s)) ? Number(best.s) + '%' : '—';
+  $('detailTime').textContent = new Date(best.p.t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  $('detailWhy').textContent = best.why.slice(0, 2).join(' · ') || 'Condiciones de granizo detectadas';
+  if (!Number.isFinite(mapLat) || !Number.isFinite(mapLon)) {
+    $('alMap').classList.add('hidden'); $('mapFallback').classList.remove('hidden'); $('mapLink').classList.add('hidden'); return;
+  }
+  const d = .035, bbox = [mapLon - d, mapLat - d, mapLon + d, mapLat + d].join(',');
+  const url = 'https://www.openstreetmap.org/export/embed.html?bbox=' + encodeURIComponent(bbox) + '&layer=mapnik&marker=' + encodeURIComponent(mapLat + ',' + mapLon);
+  $('alMap').src = url; $('mapLink').href = 'https://www.openstreetmap.org/?mlat=' + encodeURIComponent(mapLat) + '&mlon=' + encodeURIComponent(mapLon) + '#map=13/' + encodeURIComponent(mapLat) + '/' + encodeURIComponent(mapLon);
+  $('mapCaption').textContent = hasCoords ? 'El punto muestra tu ubicación GPS usada para esta estimación.' : 'El punto muestra la ubicación configurada para esta estimación. No representa un epicentro exacto.';
+  $('alMap').classList.remove('hidden'); $('mapFallback').classList.add('hidden'); $('mapLink').classList.remove('hidden');
+}
 function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, criticalOverride) {
   const key = String(best.p.t);
   if (!force && !fromNotification && (Date.now() < dismissedUntil || activeKey || key === expiredKey || best.p.t <= Date.now())) {
@@ -115,12 +134,16 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   activeKey = key; alertIsTest = !!isTest; alertMaxVolume = criticalOverride == null ? (!!isTest || etaMs <= 5 * 60 * 1000) : !!criticalOverride; muted = false; etaTarget = best.p.t; etaSpan = Math.max(1000, etaMs);
   $('alert').classList.remove('hidden');
   $('alert').classList.toggle('is-test', !!isTest);
+  $('alert').classList.toggle('is-critical', !!alertMaxVolume);
+  $('alert').classList.toggle('is-mild', !alertMaxVolume);
   $('alTag').textContent = isTest ? 'SIMULACRO' : 'ALERTA DE GRANIZO';
   const score = Number(best.s);
   $('alRisk').textContent = Number.isFinite(score) && score > 0 ? score + '%' : '—';
   $('alTime').textContent = new Date(best.p.t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
   $('alPlace').textContent = S.name || 'Tu ubicación';
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
+  updateAlertDetails(best);
+  $('alertDetails').classList.add('hidden'); $('alMore').setAttribute('aria-expanded', 'false'); $('alMore span').textContent = 'Ver más información';
   setNativeAlertBrightness(alertMaxVolume && !silent);
   updateEta(best.p.t);
   startStrobe();
@@ -129,6 +152,12 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round(etaMs / 60000)) + ' min!', $('alWhy').textContent);
 }
+document.addEventListener('click', e => {
+  if (e.target.closest('#alMore')) {
+    const details = $('alertDetails'), open = details.classList.toggle('hidden') === false;
+    $('alMore').setAttribute('aria-expanded', String(open)); $('alMore span').textContent = open ? 'Ocultar información' : 'Ver más información';
+  }
+});
 function updateEta(t) {
   clearInterval(etaTimer);
   const tick = () => {
@@ -195,7 +224,7 @@ function armIdleMute() {
 function closeAlert() {
   const wasMuted = muted;
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
-  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
+  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test', 'is-critical', 'is-mild'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
   if (NAT) {
     try {
       if (NAT.dismissAlert) { const p = NAT.dismissAlert(); if (p && p.catch) p.catch(() => {}); }

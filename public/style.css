@@ -167,3 +167,48 @@ input[type=search]:focus,select:focus{border-color:var(--primary);box-shadow:0 0
 .ghost{background:rgba(208,188,255,.1);border-color:rgba(208,188,255,.35)}
 .panel{background:rgba(16,16,24,.98);backdrop-filter:blur(18px)}
 .alertClose{background:var(--surface-high);border-color:rgba(255,255,255,.65);backdrop-filter:blur(12px)}
+
+/* Granilert · dashboard inicial y alerta tipo simulacro */
+#status{--c:var(--ok);padding:21px 20px 18px;border-radius:24px;text-align:left;background:linear-gradient(145deg,#202a42,#171d30 72%);border:1px solid rgba(169,199,255,.22);box-shadow:0 12px 30px rgba(0,0,0,.24)}
+#status::before{inset:auto -20% -55%;height:80%;opacity:.12}
+#status.warn{--c:var(--warn);background:linear-gradient(145deg,#3b3023,#20202b 75%)}
+#status.bad{--c:var(--bad);background:linear-gradient(145deg,#44232e,#211d2c 75%)}
+.statusTop,.statusBottom{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.statusEyebrow{font-size:11px;font-weight:800;letter-spacing:1.7px;color:#aebbd3}
+.statusBadge{padding:6px 10px;border-radius:99px;background:rgba(120,230,189,.13);color:#9af0cd;border:1px solid rgba(120,230,189,.28);font-size:10px;font-weight:900;letter-spacing:1px}
+#status.warn .statusBadge{background:rgba(255,206,117,.14);color:#ffda8d;border-color:rgba(255,206,117,.3)}
+#status.bad .statusBadge{background:rgba(255,89,100,.15);color:#ff9aa2;border-color:rgba(255,89,100,.32)}
+.statusMain{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px 0 18px}
+.statusCopy{min-width:0}.statusCopy h2{font-size:clamp(25px,7vw,34px);line-height:1.02;letter-spacing:-.8px;color:#fff}.statusCopy p{max-width:260px;margin:8px 0 0!important;color:#bac5d9!important;font-size:14px!important;line-height:1.35}
+.scoreBlock{flex:none;text-align:right}.scoreBlock strong{display:block;color:var(--c);font-size:clamp(38px,11vw,58px);font-weight:900;line-height:.9;font-variant-numeric:tabular-nums}.scoreBlock small{display:block;margin-top:7px;color:#9eabc2;text-transform:uppercase;letter-spacing:1.6px;font-size:10px;font-weight:800}
+.scoreBar{height:9px;overflow:hidden;border-radius:99px;background:rgba(255,255,255,.12);box-shadow:inset 0 1px 2px rgba(0,0,0,.25)}
+.scoreBar i{display:block;width:2%;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--c),color-mix(in srgb,var(--c) 52%,#fff));transition:width .5s ease}
+.statusBottom{padding-top:13px}.statusBottom small{font-size:11px;color:#aebbd3}.statusBottom small:last-child{color:#7f8da6}
+.ring{display:none}
+#alert{background:radial-gradient(750px 520px at 50% 8%,#153a78 0%,#0c2855 47%,#06152f 100%);align-items:stretch;padding-top:max(12px,env(safe-area-inset-top));}
+.alertBox{justify-content:flex-start;gap:clamp(15px,3dvh,25px);max-width:520px;padding-top:clamp(4px,2dvh,18px)}
+.alertBanner{border-radius:8px;padding:17px 18px;background:linear-gradient(105deg,#bd101d,#8f0713);border:1px solid #ff6970;box-shadow:0 8px 26px rgba(0,0,0,.25)}
+.alertBanner .alertIcon{font-size:clamp(34px,9vw,54px)}
+.countdownRing{width:clamp(190px,55vw,275px);height:clamp(190px,55vw,275px);background:conic-gradient(#f01c2d var(--eta-ring),#777b83 0);filter:drop-shadow(0 8px 24px rgba(0,0,0,.3))}
+.countdownRing::before{inset:11px;background:#030508;border:1px solid rgba(255,255,255,.08)}
+.eta{font-size:clamp(58px,min(19vw,13dvh),98px)}
+.alertMeta,.actionPanel{border-color:rgba(180,211,255,.28);background:rgba(3,14,35,.43);backdrop-filter:blur(8px)}
+.alertMeta{border-radius:14px}.actionPanel{border-radius:14px}
+.alertClose{background:#e72334;color:#fff;border:2px solid #ff8890;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.38)}
+.alertClose:active{background:#b91322}
+#alert.is-mild{background:radial-gradient(circle at 50% 35%,#8c5c16,#50340a 58%,#231704)}
+#alert.is-mild .alertBanner{background:linear-gradient(105deg,#b97913,#80500a);border-color:#f4c45c}
+@media(max-height:650px) and (orientation:portrait){.alertBox{gap:12px}.alertBanner{padding:12px 16px}.countdownRing{width:190px;height:190px}.alertMeta{margin-top:-2px}}
+
+/* Información ampliada de la alerta */
+.moreInfo{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;padding:10px 16px;border:1px solid rgba(190,216,255,.4);border-radius:14px;background:rgba(8,29,65,.55);color:#e5efff;font-weight:800;font-size:14px;letter-spacing:.1px}
+.moreInfo:first-letter{font-size:22px}.moreInfo:active{transform:scale(.98);background:rgba(22,57,112,.72)}
+.alertDetails{display:flex;flex-direction:column;gap:12px;width:100%;text-align:left;animation:detailsIn .2s ease}
+@keyframes detailsIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.infoCard{width:100%;padding:14px;border:1px solid rgba(190,216,255,.27);border-radius:16px;background:rgba(3,14,35,.48);box-shadow:0 8px 22px rgba(0,0,0,.16);backdrop-filter:blur(8px)}
+.infoCardHead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}.infoCardHead strong{font-size:15px}.infoCardHead span{color:#a9bbd8;font-size:10px;text-transform:uppercase;letter-spacing:1px}
+.mapFrame{position:relative;overflow:hidden;height:clamp(190px,32vh,260px);border-radius:11px;background:#15243e}.mapFrame iframe{display:block;width:100%;height:100%;border:0}.mapFallback{height:100%;padding:30px 18px;text-align:center;color:#c9d6eb;font-size:13px;align-content:center}
+.infoNote{margin-top:8px;color:#aabbd4;font-size:11px;line-height:1.35}.mapLink{display:inline-block;margin-top:8px;color:#bcd5ff;font-size:12px;font-weight:800;text-decoration:none}.mapLink:hover{text-decoration:underline}
+.detailRows{display:grid;gap:8px}.detailRows>div{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid rgba(190,216,255,.14)}.detailRows span{color:#aabbd4;font-size:12px}.detailRows b{max-width:62%;color:#f2f6ff;font-size:12px;text-align:right;overflow-wrap:anywhere}
+#alert.is-mild .moreInfo,#alert.is-mild .infoCard{background:rgba(48,27,3,.55);border-color:rgba(255,208,106,.3)}
+@media(max-height:700px) and (orientation:portrait){.mapFrame{height:175px}.alertDetails{gap:9px}.infoCard{padding:11px}}

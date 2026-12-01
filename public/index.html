@@ -21,10 +21,13 @@
 
 <main>
   <section id="status" class="ok" style="--p:0" aria-live="polite">
-    <div class="ring"><div class="ringIn"><div id="stIcon">0%</div><small>riesgo</small></div></div>
-    <h2 id="stTitle">Sin granizo</h2>
-    <p id="stSub">Consultando…</p>
-    <small id="scoreTxt"></small>
+    <div class="statusTop"><span class="statusEyebrow">ESTADO METEOROLÓGICO</span><span id="statusBadge" class="statusBadge">ESTABLE</span></div>
+    <div class="statusMain">
+      <div class="statusCopy"><h2 id="stTitle">Sin granizo</h2><p id="stSub">Consultando…</p></div>
+      <div class="scoreBlock"><strong id="stIcon">0%</strong><small>índice</small></div>
+    </div>
+    <div class="scoreBar" aria-label="Índice de riesgo"><i id="scoreBarFill"></i></div>
+    <div class="statusBottom"><small id="scoreTxt"></small><small>Próximos 15 min</small></div>
   </section>
 
   <section class="card">
@@ -110,6 +113,19 @@
     <div class="actionPanel">
       <strong>Qué hacer ahora</strong>
       <ul><li>Entrá bajo techo y alejate de ventanas.</li><li>Si podés, protegé el auto y objetos del exterior.</li></ul>
+    </div>
+    <button id="alMore" class="moreInfo" type="button" aria-expanded="false" aria-controls="alertDetails">⌄ <span>Ver más información</span></button>
+    <div id="alertDetails" class="alertDetails hidden">
+      <section class="infoCard mapCard">
+        <div class="infoCardHead"><strong>Mapa de la alerta</strong><span>Ubicación estimada</span></div>
+        <div class="mapFrame"><iframe id="alMap" title="Mapa de la ubicación de la alerta" loading="lazy" referrerpolicy="no-referrer"></iframe><div id="mapFallback" class="mapFallback hidden">No se pudo cargar el mapa. Revisá la ubicación configurada.</div></div>
+        <p id="mapCaption" class="infoNote">El punto muestra la ubicación usada para esta estimación. No representa un epicentro exacto.</p>
+        <a id="mapLink" class="mapLink" href="#" target="_blank" rel="noopener">Abrir mapa completo</a>
+      </section>
+      <section class="infoCard">
+        <div class="infoCardHead"><strong>Detalles rápidos</strong><span>Datos disponibles</span></div>
+        <div class="detailRows"><div><span>Índice calculado</span><b id="detailRisk">—</b></div><div><span>Ventana estimada</span><b id="detailTime">—</b></div><div><span>Motivo</span><b id="detailWhy">—</b></div></div>
+      </section>
     </div>
   </div>
 </div>
