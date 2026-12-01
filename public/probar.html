@@ -67,7 +67,7 @@
 </div>
 
 <div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo (prueba)">
-  <button id="alClose" class="alertClose" type="button" aria-label="Cerrar alerta" disabled>× <span>Cerrar</span></button>
+  <button id="alClose" class="alertClose" type="button" aria-label="Cerrar alerta">× <span>Cerrar</span></button>
   <div class="waves"><i></i><i></i><i></i></div>
   <div class="alertBox">
     <div class="tag">ALERTA DE GRANIZO</div>
@@ -110,16 +110,14 @@ async function startSound(maxVolume = false, soundName = $('snd').value) {
 }
 function stopSound() { ringing = false; token++; try { src && src.stop(); } catch (e) {} src = null; try { speechSynthesis.cancel(); } catch (e) {} }
 
-function setCloseAllowed(allowed) { const b = $('alClose'); b.disabled = !allowed; b.setAttribute('aria-disabled', String(!allowed)); b.classList.toggle('canClose', allowed); }
-function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); if (ms <= 0) setCloseAllowed(true); }
+function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); }
 function armIdleMute() { clearTimeout(idleMuteT); idleMuteT = setTimeout(() => { stopSound(); if (navigator.vibrate) navigator.vibrate(0); }, 30000); }
 function fire() {
   ctx(); etaT = Date.now() + +$('min').value * 60000;
-  setCloseAllowed(false);
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
   startSound(true, 'alerta_inminente'); armIdleMute(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
 }
-function closeAlert() { if (etaT > Date.now()) return; $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); clearTimeout(idleMuteT); if (navigator.vibrate) navigator.vibrate(0); }
+function closeAlert() { $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); clearTimeout(idleMuteT); if (navigator.vibrate) navigator.vibrate(0); }
 
 $('fire').onclick = fire;
 $('alClose').onclick = closeAlert;
@@ -132,7 +130,6 @@ document.querySelectorAll('.presets button').forEach(b => b.onclick = () => { $(
 $('snd').onchange = () => { ctx(); startSound(); setTimeout(() => { if (!$('alert').classList.contains('hidden')) return; stopSound(); }, 1800); };
 $('fire').onclick = async () => {
   const minutes = +$('min').value; stayAtNow = minutes === 0;
-  setCloseAllowed(false);
   ctx(); etaT = Date.now() + minutes * 60000;
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
   startSound(true, 'alerta_inminente'); armIdleMute(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);

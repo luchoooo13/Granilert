@@ -67,7 +67,6 @@ input[type=checkbox]:checked{background:var(--ok)}input[type=checkbox]:checked::
 .tip{font-size:clamp(13px,2.1dvh,17px);line-height:1.35;font-weight:600;opacity:.92;overflow-wrap:anywhere}
 .alertClose{position:fixed;z-index:102;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));display:flex;align-items:center;gap:7px;padding:10px 14px;border:1px solid rgba(255,255,255,.55);border-radius:999px;background:rgba(0,0,0,.42);color:#fff;font-weight:800;font-size:15px;box-shadow:0 4px 20px rgba(0,0,0,.25)}
 .alertClose:first-letter{font-size:23px;line-height:16px}
-.alertClose:disabled{opacity:.45;cursor:not-allowed}
 /* Horizontal / pantalla baja: dos columnas para que entre todo sin scroll */
 @media (orientation:landscape) and (max-height:520px){
   .alertBox{display:grid;grid-template-columns:1fr 1.1fr;grid-template-areas:"t t" "i w" "e p";align-items:center;column-gap:clamp(16px,4vw,40px);max-width:min(900px,100%)}

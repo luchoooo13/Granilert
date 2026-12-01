@@ -3,6 +3,8 @@ package com.granilert.app;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
@@ -12,6 +14,8 @@ public class MainActivity extends BridgeActivity {
     public static long alertEta = 0;
     public static int alertPct = 0;
     public static boolean alertTest = false;
+    private final Handler screenHandler = new Handler(Looper.getMainLooper());
+    private final Runnable releaseScreen = new Runnable() { public void run() { keepScreen(false); } };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -48,7 +52,26 @@ public class MainActivity extends BridgeActivity {
             alertTest = i.getBooleanExtra("test", false);
             i.removeExtra("alert");
             overLock(true);
+            keepScreenUntil(alertEta);
         }
+    }
+
+    private void keepScreenUntil(long etaAt) {
+        screenHandler.removeCallbacks(releaseScreen);
+        keepScreen(true);
+        long delay = etaAt - System.currentTimeMillis();
+        if (delay > 0) screenHandler.postDelayed(releaseScreen, delay);
+        else keepScreen(false);
+    }
+
+    private void keepScreen(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    public void dismissAlertScreen() {
+        screenHandler.removeCallbacks(releaseScreen);
+        keepScreen(false);
     }
 
     private void overLock(boolean on) {

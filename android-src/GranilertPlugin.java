@@ -43,6 +43,11 @@ public class GranilertPlugin extends Plugin {
         call.resolve();
     }
     @PluginMethod
+    public void dismissAlert(PluginCall call) {
+        if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).dismissAlertScreen();
+        call.resolve();
+    }
+    @PluginMethod
     public void requestFlashPermission(PluginCall call) {
         if (getPermissionState("camera") == PermissionState.GRANTED) { call.resolve(); return; }
         requestPermissionForAlias("camera", call, "flashPermissionCallback");

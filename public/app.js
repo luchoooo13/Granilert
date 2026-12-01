@@ -109,7 +109,6 @@ function triggerAlert(best, etaMs, force, isTest) {
     return;
   }
   activeKey = key; alertIsTest = !!isTest; alertMaxVolume = !!isTest || etaMs <= 5 * 60 * 1000; muted = false; etaTarget = best.p.t;
-  setCloseAllowed(false);
   $('alert').classList.remove('hidden');
   $('alert').classList.toggle('is-test', !!isTest);
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
@@ -126,7 +125,6 @@ function updateEta(t) {
     const ms = t - Date.now();
     if (ms <= 0) {
       $('alEta').textContent = 'AHORA';
-      setCloseAllowed(true);
       return;
     }
     $('alEta').textContent = Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
@@ -174,23 +172,16 @@ function startStrobe() {
 function silenceAlert() {
   muted = true; stopSound(); stopStrobe(); if (NAT) NAT.mute(); if (navigator.vibrate) navigator.vibrate(0);
 }
-function setCloseAllowed(allowed) {
-  const b = $('alClose');
-  b.disabled = !allowed;
-  b.setAttribute('aria-disabled', String(!allowed));
-  b.classList.toggle('canClose', allowed);
-}
 function armIdleMute() {
   clearTimeout(idleMuteTimer);
   if (NAT && NAT.touchAlert) NAT.touchAlert().catch(() => {});
   idleMuteTimer = setTimeout(silenceAlert, 30000);
 }
 function closeAlert() {
-  if ((alertIsTest || alertMaxVolume) && etaTarget > Date.now()) return;
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
-  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
+  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) { NAT.mute(); if (NAT.dismissAlert) NAT.dismissAlert(); }
 }
-$('alClose').onclick = () => { if ($('alClose').disabled) return; dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };
+$('alClose').onclick = () => { dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };
 ['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => {
   if (!$('alert').classList.contains('hidden') && !muted && !alertMaxVolume) armIdleMute();
 }, { passive: true }));
