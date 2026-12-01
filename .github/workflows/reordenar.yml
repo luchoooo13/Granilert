@@ -1,0 +1,24 @@
+name: Reordenar
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extraer y ordenar
+        run: |
+          set -e
+          Z=$(ls *.zip | head -n1)
+          unzip -oq "$Z" -d _tmp
+          rm -f app.js style.css index.html detector.js sw.js manifest.json icon.svg *.wav *.java patch.sh apk.yml
+          rsync -a --exclude '.github' "$(ls -d _tmp/*/ | head -n1)" ./
+          rm -rf _tmp "$Z"
+      - name: Guardar
+        run: |
+          git config user.name "granilert-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Reordenar carpetas y nueva interfaz" || echo "sin cambios"
+          git push
