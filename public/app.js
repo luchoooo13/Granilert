@@ -273,7 +273,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { se
 
 function start() {
   monitoring = true; offline = false; setChip();
-  if (NAT) { if (LN) LN.requestPermissions(); if (!localStorage.getItem('granilert_batt')) { localStorage.setItem('granilert_batt', '1'); NAT.ignoreBattery(); } }
+  if (NAT) {
+    if (LN) LN.requestPermissions();
+    if (NAT.fullScreenIntentStatus) NAT.fullScreenIntentStatus().then(r => {
+      if (r && r.allowed === false) toast('Android bloquea pantalla completa. Habilitala en Acceso especial > Pantalla completa.');
+    }).catch(() => {});
+    if (!localStorage.getItem('granilert_batt')) { localStorage.setItem('granilert_batt', '1'); NAT.ignoreBattery(); }
+  }
   setWake(); check(); pendingAlert(); clearInterval(timer); timer = setInterval(check, S.pollSec * 1000);
 }
 /* Alerta que abrió la app desde la notificación (pantalla bloqueada o app cerrada) */

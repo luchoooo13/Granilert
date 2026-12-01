@@ -1,6 +1,7 @@
 package com.granilert.app;
 
 import android.Manifest;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.hardware.camera2.CameraCharacteristics;
@@ -46,6 +47,28 @@ public class GranilertPlugin extends Plugin {
     public void dismissAlert(PluginCall call) {
         try {
             if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).dismissAlertScreen();
+        } catch (Exception e) { }
+        call.resolve();
+    }
+    @PluginMethod
+    public void fullScreenIntentStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean allowed = true;
+        if (Build.VERSION.SDK_INT >= 29) {
+            NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            allowed = nm != null && nm.canUseFullScreenIntent();
+        }
+        r.put("allowed", allowed);
+        call.resolve(r);
+    }
+    @PluginMethod
+    public void openFullScreenIntentSettings(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                Intent i = new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT")
+                    .setData(Uri.parse("package:" + getContext().getPackageName()));
+                getContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
         } catch (Exception e) { }
         call.resolve();
     }

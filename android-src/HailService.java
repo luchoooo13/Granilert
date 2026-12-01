@@ -42,7 +42,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class HailService extends Service {
-    static final String CH_ALERT = "granilert_alert", CH_WATCH = "granilert_watch", CH_MILD = "granilert_mild_v1";
+    static final String CH_ALERT = "granilert_alert_v2", CH_WATCH = "granilert_watch", CH_MILD = "granilert_mild_v1";
     MediaPlayer mp;
     TextToSpeech tts;
     boolean ringing;
@@ -477,7 +477,8 @@ public class HailService extends Service {
         Notification n = builder(CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle((isTest ? "PRUEBA · " : "") + "¡GRANIZO en ~" + min + " min!").setContentText("Riesgo " + pct + "%. Refugiate bajo techo.")
             .setPriority(Notification.PRIORITY_MAX).setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(openAlert(pct, etaAt, isTest)).setFullScreenIntent(openAlert(pct, etaAt, isTest), true).setAutoCancel(true).build();
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setWhen(System.currentTimeMillis()).setShowWhen(false)
+            .setContentIntent(openAlert(pct, etaAt, isTest)).setFullScreenIntent(openAlert(pct, etaAt, isTest), true).setAutoCancel(true).setOngoing(true).build();
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(2, n);
         if (critical || isTest) bringAlertToFront(pct, etaAt, isTest);
         final JSONObject cc = c; final long at = etaAt; final boolean urgent = critical; final boolean loud = critical || isTest;
