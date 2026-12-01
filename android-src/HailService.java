@@ -329,6 +329,48 @@ public class HailService extends Service {
         armIdleMute();
     }
 
+    void startTorchStrobe() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            if (cameraManager == null) cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+            String fallback = null;
+            torchCameraId = null;
+            for (String id : cameraManager.getCameraIdList()) {
+                CameraCharacteristics ch = cameraManager.getCameraCharacteristics(id);
+                Boolean available = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                if (Boolean.TRUE.equals(available)) {
+                    fallback = id;
+                    Integer facing = ch.get(CameraCharacteristics.LENS_FACING);
+                    if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) { torchCameraId = id; break; }
+                }
+            }
+            if (torchCameraId == null) torchCameraId = fallback;
+            if (torchCameraId != null) { main.removeCallbacks(torchR); torchOn = false; main.post(torchR); }
+        } catch (Exception e) { stopTorch(); }
+    }
+
+    void setTorch(boolean on) {
+        try {
+            if (cameraManager != null && torchCameraId != null) {
+                cameraManager.setTorchMode(torchCameraId, on);
+                torchOn = on;
+            }
+        } catch (Exception e) {
+            main.removeCallbacks(torchR);
+            torchOn = false;
+            torchCameraId = null;
+        }
+    }
+
+    void stopTorch() {
+        main.removeCallbacks(torchR);
+        boolean wasOn = torchOn;
+        torchOn = false;
+        if (wasOn && cameraManager != null && torchCameraId != null) {
+            try { cameraManager.setTorchMode(torchCameraId, false); } catch (Exception e) { }
+        }
+    }
+
     AudioAttributes alarmAttrs() {
         return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
