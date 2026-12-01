@@ -19,6 +19,11 @@ function setChip() {
 }
 
 const Cap = window.Capacitor, isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+if (isNative) {
+  const testLink = document.getElementById('testPageLink'); if (testLink) testLink.remove();
+  const sensitivity = document.getElementById('sensitivityGroup'); if (sensitivity) sensitivity.remove();
+  S.threshold = 50;
+}
 const LN = isNative && Cap.Plugins ? Cap.Plugins.LocalNotifications : null;
 const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
@@ -50,7 +55,7 @@ async function check() {
     lastFeat = best.x; renderTimeline(a.list);
     $('lastCheck').textContent = 'Act. ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
     renderStatus(best);
-    if (!alertIsTest) {
+    if (!alertIsTest && !NAT) {
       const now = Date.now();
       if (activeKey) {
         if (best.s < S.threshold - 10 || best.p.t <= now) { if (best.p.t <= now) expiredKey = activeKey; Detector.resetConfirmation(riskConfirmation); closeAlert(); }
@@ -105,6 +110,7 @@ function triggerAlert(best, etaMs, force, isTest) {
   }
   activeKey = key; alertIsTest = !!isTest; muted = false; etaTarget = best.p.t;
   $('alert').classList.remove('hidden');
+  $('alert').classList.toggle('is-test', !!isTest);
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
   updateEta(best.p.t);
   startStrobe();
@@ -173,7 +179,7 @@ function armIdleMute() {
 }
 function closeAlert() {
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
-  activeKey = null; alertIsTest = false; stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
+  activeKey = null; alertIsTest = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
 }
 $('alClose').onclick = () => { dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };
 ['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => {
@@ -275,7 +281,7 @@ window.addEventListener('granilert-alert', pendingAlert);
 /* Alertas de prueba publicadas por el servidor, visibles entre dispositivos conectados. */
 let remoteTestCursor = null, remoteTestBusy = false;
 async function pollRemoteTests() {
-  if (remoteTestBusy || !navigator.onLine) return;
+  if (isNative || remoteTestBusy || !navigator.onLine) return;
   remoteTestBusy = true;
   try {
     const since = remoteTestCursor === null ? 'latest' : encodeURIComponent(remoteTestCursor);
@@ -291,7 +297,7 @@ async function pollRemoteTests() {
   } catch (e) { /* La vigilancia meteorológica continúa si el canal de prueba no está disponible. */ }
   finally { remoteTestBusy = false; }
 }
-pollRemoteTests(); setInterval(pollRemoteTests, 4000);
+if (!isNative) { pollRemoteTests(); setInterval(pollRemoteTests, 4000); }
 document.addEventListener('pointerdown', () => { try { ctx().resume(); } catch (e) {} }, { once: true, passive: true });
 document.addEventListener('keydown', () => { try { ctx().resume(); } catch (e) {} }, { once: true });
 /* ---------- Ajustes ---------- */

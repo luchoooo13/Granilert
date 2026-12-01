@@ -27,10 +27,11 @@ APK en `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## IA y segundo plano
 - `public/detector.js`: modelo logístico (10 predictores: CAPE, inestabilidad, lapse rate 850–500, shear, nivel 0 °C, CIN, tormenta/granizo del modelo, lluvia, ráfagas). Los pesos iniciales son de criterio experto; la app los ajusta con tus reportes ("Cayó / No cayó").
-- La alerta meteorológica confirma el mismo tramo de pronóstico en dos sondeos distintos antes de activarse, para reducir picos aislados. Es una mitigación heurística; no demuestra mayor precisión ni sustituye un aviso oficial porque el modelo no está calibrado con una base de observaciones reales de granizo.
-- APK: servicio en primer plano nativo (`android-src/`) que consulta cada N segundos con la app cerrada y suena con alarma. Aceptar permiso de notificaciones y "sin restricciones de batería".
+- El preaviso leve (score 50–64, ETA de 5 a 10 minutos) confirma el mismo tramo en dos sondeos y usa una notificación con `alerta_granizo_v8.mp3`; la alerta crítica (ETA ≤5 minutos, score ≥50) no espera otro sondeo, usa `alerta_inminente.wav`, TTS en segundos y volumen de alarma máximo temporal. El servicio detiene el sonido al ETA, al silenciar/cerrar o tras 30 s sin interacción. Son reglas heurísticas, no una alerta oficial ni un modelo calibrado con observaciones reales.
+- APK: servicio en primer plano nativo (`android-src/`) consulta con la app cerrada y publica candidatos al servidor. El servidor filtra por distancia, deduplica y distribuye solo a teléfonos ubicados dentro de `GRANILERT_ALERT_RADIUS_KM` (25 km por defecto, configurable en Render). La distancia por defecto es provisional y ajustable.
+- El aviso leve usa el uso/canal de notificación Android y no solicita permiso para evadir No molestar; el sistema y la configuración de canales del usuario deciden si suena. La alarma crítica sube temporalmente el stream de alarma, pero tampoco solicita ni fuerza una excepción de DND. Aceptar permiso de notificaciones y "sin restricciones de batería".
 - El flash LED es opcional en Ajustes, pide permiso de cámara al activarlo y solo funciona si el teléfono ofrece torch; se apaga al silenciar/cerrar la alerta o después de 30 s sin interacción.
-- La detección meteorológica normal corre en la app y no depende del servidor web. El envío de alertas de prueba entre dispositivos sí requiere que Render tenga el servicio activo; no se añade un ping artificial para impedir que el hosting entre en reposo.
+- La predicción meteorológica corre en cada app. El broadcast por zona y las pruebas remotas requieren el servicio Render activo; la cola de eventos es en memoria, no una entrega garantizada si Render reinicia. Los teléfonos repiten el sondeo y reintentan publicar candidatos mientras la ETA siga vigente.
 
 ## Cómo obtener el APK
 1. Subir esta carpeta al repo (rama `main`): `git init && git add . && git commit -m "Granilert" && git remote add origin https://github.com/luchoooo13/Granilert.git && git push -u origin main -f`
@@ -39,7 +40,7 @@ APK en `android/app/build/outputs/apk/debug/app-debug.apk`.
 4. Instalar permitiendo "orígenes desconocidos".
 
 ## Novedades (v1.1)
-- Interfaz Material 3 Expressive: paleta tonal azul hielo (claro/oscuro automático), formas grandes y redondeadas, forma orgánica animada en el estado, medidor, botones que cambian de forma al tocarlos, interruptores y sliders M3, snackbar y línea de tiempo con horas y umbral.
+- Interfaz Material Expressive-inspired: superficies tonales azul/lavanda, formas grandes y asimétricas, objetivos táctiles amplios, foco visible y respeto global por `prefers-reduced-motion`; alerta real roja y simulacro azul.
 - Buscar ciudad por nombre (Open-Meteo Geocoding) en lugar de tipear coordenadas; validación de coordenadas.
 - Consultas con tiempo límite (15 s) y sin solapamiento; reintento automático al volver la conexión.
 - Reportes "Cayó / No cayó" con confirmación, y botón para reiniciar lo aprendido.

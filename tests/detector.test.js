@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const Detector = require('../public/detector.js');
+const { app, decideHailStage, distanceKm } = require('../server.js');
 
 function fresh() { return { key: null, count: 0, lastAt: 0 }; }
 const threshold = 50;
@@ -38,3 +39,54 @@ const base = 1_800_000_000_000;
 }
 
 console.log('OK: pruebas sintéticas de confirmación temporal del detector');
+
+// El servidor centraliza niveles y vencimiento: leve 5–10 min, crítico hasta 5 min.
+assert.deepEqual(decideHailStage(55, 600), { stage: 'mild', level: 'leve' });
+assert.deepEqual(decideHailStage(64, 301), { stage: 'mild', level: 'leve' });
+assert.deepEqual(decideHailStage(55, 300), { stage: 'critical', level: 'leve' });
+assert.deepEqual(decideHailStage(70, 299), { stage: 'critical', level: 'moderado' });
+assert.deepEqual(decideHailStage(95, 10), { stage: 'critical', level: 'fuerte' });
+assert.equal(decideHailStage(55, 601), null, 'fuera de la ventana de preaviso');
+assert.equal(decideHailStage(55, 0), null, 'no publicar cuando la ETA venció');
+assert.equal(decideHailStage(49, 120), null, 'descartar score bajo');
+const km = distanceKm(-34.6037, -58.3816, -34.6037, -58.3816);
+assert.ok(km < 0.001, 'distancia cero para coordenadas iguales');
+assert.ok(distanceKm(-34.6037, -58.3816, -34.6037, -58.0816) > 25, 'distancia supera radio predeterminado');
+console.log('OK: niveles, ETA, distancias y política geográfica de alertas');
+
+(async () => {
+  const server = app.listen(0);
+  try {
+    await new Promise(resolve => server.once('listening', resolve));
+    const baseUrl = 'http://127.0.0.1:' + server.address().port;
+    const send = (deviceId, etaSec, score = 60) => fetch(baseUrl + '/api/hail-alerts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: -34.6037, lon: -58.3816, score, etaSec, deviceId })
+    });
+    const first = await send('test-zone-a', 480);
+    assert.equal(first.status, 201);
+    const firstData = await first.json();
+    assert.equal(firstData.event.stage, 'mild');
+    const duplicate = await send('test-zone-b', 450, 62);
+    assert.equal(duplicate.status, 200);
+    assert.equal((await duplicate.json()).duplicate, true, 'combinar candidatos del mismo frente');
+    const critical = await send('test-zone-c', 300, 72);
+    assert.equal((await critical.json()).event.stage, 'critical');
+    const nearby = await fetch(baseUrl + '/api/hail-alerts?lat=-34.6037&lon=-58.3816&device=receiver&since=0');
+    const nearbyData = await nearby.json();
+    assert.equal(nearbyData.events.length, 2, 'recibe los dos niveles por estar dentro del radio');
+    const repeat = await fetch(baseUrl + '/api/hail-alerts?lat=-34.6037&lon=-58.3816&device=receiver&since=' + nearbyData.cursor);
+    assert.deepEqual((await repeat.json()).events.map(event => event.id), nearbyData.events.map(event => event.id),
+      'un teléfono que sigue en la zona obtiene los mismos IDs activos para deduplicar persistentemente');
+    const distant = await fetch(baseUrl + '/api/hail-alerts?lat=-34.6037&lon=-58.0816&device=receiver&since=0');
+    assert.equal((await distant.json()).events.length, 0, 'no recibe eventos fuera del radio');
+    const expired = await send('test-zone-expired', 0, 99);
+    assert.equal((await expired.json()).published, false, 'ETA vencida no activa alerta');
+    console.log('OK: API de publicación, deduplicación y geocerca');
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+})();

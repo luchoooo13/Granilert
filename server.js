@@ -6,9 +6,49 @@ app.use((_, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next()
 // Sonidos pesados y estáticos: cache de 7 días. El resto siempre fresco.
 app.use('/sounds', express.static(path.join(__dirname, 'public', 'sounds'), { maxAge: '7d' }));
 app.use(express.json({ limit: '2kb' }));
+
+// Política única del servidor para los avisos móviles. Puede ajustarse en Render.
+const POLICY = Object.freeze({
+  minScore: clamp(Number(process.env.GRANILERT_MIN_SCORE) || 50, 0, 100),
+  mildMaxScore: clamp(Number(process.env.GRANILERT_MILD_MAX_SCORE) || 64, 0, 100),
+  moderateMaxScore: clamp(Number(process.env.GRANILERT_MODERATE_MAX_SCORE) || 79, 0, 100),
+  warningEtaSec: 600,
+  criticalEtaSec: 300,
+  radiusKm: clamp(Number(process.env.GRANILERT_ALERT_RADIUS_KM) || 25, 1, 200)
+});
+function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+function riskLevel(score) {
+  return score <= POLICY.mildMaxScore ? 'leve' : score <= POLICY.moderateMaxScore ? 'moderado' : 'fuerte';
+}
+function decideHailStage(score, etaSec) {
+  if (!Number.isFinite(score) || score < POLICY.minScore || score > 100 || !Number.isFinite(etaSec) || etaSec <= 0 || etaSec > POLICY.warningEtaSec) return null;
+  const level = riskLevel(score);
+  if (etaSec <= POLICY.criticalEtaSec) return { stage: 'critical', level };
+  if (level === 'leve') return { stage: 'mild', level };
+  return null;
+}
+function distanceKm(aLat, aLon, bLat, bLon) {
+  const rad = x => x * Math.PI / 180;
+  const dLat = rad(bLat - aLat), dLon = rad(bLon - aLon);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+function validCoords(lat, lon) { return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180; }
+
 let testEventId = 0;
 let testEvents = [];
 let lastTestBroadcastAt = 0;
+let hailEventId = Date.now() * 1000;
+let hailEvents = [];
+const lastHailPostAt = new Map();
+function pruneEvents(now = Date.now()) {
+  testEvents = testEvents.filter(event => event.createdAt > now - 20 * 60 * 1000);
+  hailEvents = hailEvents.filter(event => event.createdAt > now - 15 * 60 * 1000 && event.at > now - 30_000);
+  if (lastHailPostAt.size > 5000) {
+    for (const [id, at] of lastHailPostAt) if (at < now - 60 * 60 * 1000) lastHailPostAt.delete(id);
+  }
+}
+
 app.get('/api/test-alert', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const sinceRaw = req.query.since;
@@ -16,8 +56,7 @@ app.get('/api/test-alert', (req, res) => {
   const since = Number(sinceRaw);
   if (!Number.isSafeInteger(since) || since < 0) return res.status(400).json({ error: 'cursor_invalido' });
   const now = Date.now();
-  testEvents = testEvents.filter(event => event.createdAt > now - 20 * 60 * 1000);
-  res.set('Cache-Control', 'no-store');
+  pruneEvents(now);
   res.json({ cursor: testEventId, events: testEvents.filter(event => event.id > since) });
 });
 app.post('/api/test-alert', (req, res) => {
@@ -32,7 +71,60 @@ app.post('/api/test-alert', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.status(201).json({ ok: true, id: event.id, minutes: event.minutes, at: event.at });
 });
+
+app.get('/api/hail-policy', (_, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(POLICY);
+});
+app.get('/api/hail-alerts', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const lat = Number(req.query.lat), lon = Number(req.query.lon), deviceId = String(req.query.device || '');
+  if (!validCoords(lat, lon)) return res.status(400).json({ error: 'coordenadas_invalidas' });
+  const sinceRaw = req.query.since;
+  if (sinceRaw !== 'latest' && sinceRaw != null && (!Number.isSafeInteger(Number(sinceRaw)) || Number(sinceRaw) < 0)) {
+    return res.status(400).json({ error: 'cursor_invalido' });
+  }
+  const now = Date.now();
+  pruneEvents(now);
+  // Devuelve todos los eventos todavía vigentes de esta zona, incluso si el
+  // teléfono entró en ella después de la primera publicación.
+  const events = hailEvents.filter(event => event.sourceDeviceId !== deviceId && event.at > now &&
+    distanceKm(lat, lon, event.lat, event.lon) <= POLICY.radiusKm);
+  res.json({ cursor: hailEventId, radiusKm: POLICY.radiusKm, events });
+});
+app.post('/api/hail-alerts', (req, res) => {
+  const now = Date.now(), body = req.body || {};
+  const lat = Number(body.lat), lon = Number(body.lon), score = Number(body.score), etaSec = Number(body.etaSec);
+  const deviceId = String(body.deviceId || '').slice(0, 80);
+  const weatherCode = body.weatherCode != null && Number.isInteger(Number(body.weatherCode)) ? Number(body.weatherCode) : null;
+  if (body.lat == null || body.lon == null || !validCoords(lat, lon) || !deviceId || !Number.isFinite(score) || !Number.isFinite(etaSec)) {
+    return res.status(400).json({ error: 'datos_invalidos' });
+  }
+  const decision = decideHailStage(score, etaSec);
+  if (!decision) return res.json({ ok: true, published: false, reason: 'fuera_de_politica' });
+  const previousPost = lastHailPostAt.get(deviceId) || 0;
+  if (now - previousPost < 3000) return res.status(429).json({ error: 'espera_unos_segundos' });
+  lastHailPostAt.set(deviceId, now);
+  pruneEvents(now);
+  const expectedAt = now + Math.round(etaSec * 1000);
+  const duplicate = hailEvents.find(event => event.stage === decision.stage && event.createdAt > now - 8 * 60 * 1000 &&
+    Math.abs(event.at - expectedAt) <= 10 * 60 * 1000 && distanceKm(lat, lon, event.lat, event.lon) <= POLICY.radiusKm);
+  if (duplicate) {
+    duplicate.score = Math.max(duplicate.score, Math.round(score));
+    return res.json({ ok: true, published: true, duplicate: true, event: duplicate });
+  }
+  const event = {
+    id: ++hailEventId, stage: decision.stage, level: decision.level, score: Math.round(score), weatherCode,
+    lat, lon, at: expectedAt, createdAt: now, sourceDeviceId: deviceId
+  };
+  hailEvents.push(event);
+  if (hailEvents.length > 200) hailEvents = hailEvents.slice(-200);
+  res.set('Cache-Control', 'no-store');
+  res.status(201).json({ ok: true, published: true, duplicate: false, event });
+});
+
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
 app.get('/health', (_, res) => res.json({ ok: true }));
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Granilert en puerto ' + PORT));
+if (require.main === module) app.listen(PORT, () => console.log('Granilert en puerto ' + PORT));
+module.exports = { app, POLICY, decideHailStage, distanceKm };

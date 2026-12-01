@@ -15,6 +15,7 @@ import android.hardware.camera2.CameraManager;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -36,11 +37,12 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class HailService extends Service {
-    static final String CH_ALERT = "granilert_alert", CH_WATCH = "granilert_watch";
+    static final String CH_ALERT = "granilert_alert", CH_WATCH = "granilert_watch", CH_MILD = "granilert_mild_v1";
     MediaPlayer mp;
     TextToSpeech tts;
     boolean ringing;
@@ -48,12 +50,21 @@ public class HailService extends Service {
     JSONObject curCfg;
     final Handler main = new Handler(Looper.getMainLooper());
     final Runnable cycleR = new Runnable() { public void run() { cycle(); } };
-    long cooldownUntil = 0;
+    long criticalEtaAt = 0L;
+    int savedAlarmVolume = -1;
+    boolean criticalRinging = false;
+    JSONObject policyCache;
+    long policyCachedAt = 0L;
     CameraManager cameraManager;
     String torchCameraId;
     boolean torchOn = false;
     static final String TEST_SERVER = "https://granilert.onrender.com";
-    final Runnable idleMuteR = new Runnable() { public void run() { stopAlarm(); } };
+    final Runnable idleMuteR = new Runnable() { public void run() { stopAlarm(); cancelUrgentNotification(); } };
+    final Runnable etaStopR = new Runnable() { public void run() {
+        if (!ringing || criticalEtaAt <= 0L) return;
+        if (System.currentTimeMillis() >= criticalEtaAt) { stopAlarm(); cancelUrgentNotification(); return; }
+        main.postDelayed(this, Math.max(1L, criticalEtaAt - System.currentTimeMillis()));
+    } };
     final Runnable torchR = new Runnable() { public void run() {
         if (!ringing || curCfg == null || !curCfg.optBoolean("flash", false)) { stopTorch(); return; }
         setTorch(!torchOn);
@@ -61,7 +72,11 @@ public class HailService extends Service {
     } };
     final Runnable testPollR = new Runnable() { public void run() {
         new Thread(new Runnable() { public void run() {
-            try { checkRemoteTests(new JSONObject(getSharedPreferences("g", 0).getString("cfg", "{}"))); } catch (Exception e) { }
+            try {
+                JSONObject c = new JSONObject(getSharedPreferences("g", 0).getString("cfg", "{}"));
+                checkRemoteTests(c);
+                checkRemoteHailAlerts(c);
+            } catch (Exception e) { }
             main.postDelayed(testPollR, 10000L);
         } }).start();
     } };
@@ -78,10 +93,10 @@ public class HailService extends Service {
             sp.edit().putString("cfg", nextCfg).apply();
         }
         if ("STOP".equals(a)) {
-            stopAlarm(); main.removeCallbacks(testPollR); cancelTick(); stopForeground(true); stopSelf();
+            stopAlarm(); cancelUrgentNotification(); main.removeCallbacks(testPollR); cancelTick(); stopForeground(true); stopSelf();
             return START_NOT_STICKY;
         }
-        if ("MUTE".equals(a)) { stopAlarm(); return START_STICKY; }
+        if ("MUTE".equals(a)) { stopAlarm(); cancelUrgentNotification(); return START_STICKY; }
         if ("TOUCH".equals(a)) { if (ringing) armIdleMute(); return START_STICKY; }
         if ("FLASH_OFF".equals(a)) { stopTorch(); return START_STICKY; }
         startFg();
@@ -96,8 +111,15 @@ public class HailService extends Service {
         NotificationChannel w = new NotificationChannel(CH_WATCH, "Vigilancia", NotificationManager.IMPORTANCE_LOW);
         NotificationChannel al = new NotificationChannel(CH_ALERT, "Alerta de granizo", NotificationManager.IMPORTANCE_HIGH);
         al.setSound(null, null);
+        NotificationChannel mild = new NotificationChannel(CH_MILD, "Preaviso de granizo", NotificationManager.IMPORTANCE_DEFAULT);
+        Uri sound = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.alerta_granizo_v8);
+        AudioAttributes notificationAttrs = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        mild.setSound(sound, notificationAttrs);
+        mild.enableVibration(false);
         nm.createNotificationChannel(w);
         nm.createNotificationChannel(al);
+        nm.createNotificationChannel(mild);
     }
 
     Notification.Builder builder(String ch) {
@@ -110,9 +132,9 @@ public class HailService extends Service {
     }
 
     // Abre la app directo en la pantalla de alerta (también con el celu bloqueado)
-    PendingIntent openAlert(int pct, int min, boolean isTest) {
+    PendingIntent openAlert(int pct, long etaAt, boolean isTest) {
         Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("alert", true).putExtra("pct", pct).putExtra("eta", System.currentTimeMillis() + min * 60000L).putExtra("test", isTest);
+            .putExtra("alert", true).putExtra("pct", pct).putExtra("eta", etaAt).putExtra("test", isTest);
         return PendingIntent.getActivity(this, 3, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -144,16 +166,33 @@ public class HailService extends Service {
         try {
             JSONObject c = new JSONObject(getSharedPreferences("g", 0).getString("cfg", "{}"));
             poll = c.optInt("pollSec", 120);
-            cooldownUntil = Math.max(cooldownUntil, getSharedPreferences("g", 0).getLong("cooldownUntil", 0L));
             checkRemoteTests(c);
             double[] r = analyze(c);
             long now = System.currentTimeMillis();
-            if (r[0] >= c.optInt("threshold", 50) && now > cooldownUntil && !quiet(c)
-                && confirmRisk(c, (long) r[2], now)) {
-                cooldownUntil = now + c.optInt("cooldown", 30) * 60000L;
-                getSharedPreferences("g", 0).edit().putLong("cooldownUntil", cooldownUntil).apply();
-                alert(c, (int) r[0], (int) Math.max(1, Math.round(r[1] / 60000.0)));
-            } else if (r[0] < c.optInt("threshold", 50)) resetRisk();
+            JSONObject policy = getAlertPolicy();
+            long eventAt = (long) r[2];
+            int etaSec = eventAt > 0L ? (int) Math.max(0L, Math.ceil((eventAt - now) / 1000.0)) : 0;
+            String stage = stageFor((int) r[0], etaSec, policy);
+            if (stage == null || eventAt <= now) {
+                resetRisk();
+            } else {
+                boolean confirmed = "critical".equals(stage) || confirmRisk(c, eventAt, now);
+                double lat = c.optDouble("lat", 0.0), lon = c.optDouble("lon", 0.0);
+                if (confirmed && shouldPublishCandidate(stage, eventAt, now, lat, lon)) {
+                    boolean firstLocalAlert = isNewLocalStage(stage, eventAt, lat, lon);
+                    JSONObject ack = publishHailCandidate(c, (int) r[0], etaSec);
+                    if (ack == null || ack.optBoolean("published", false)) {
+                        JSONObject event = ack == null ? null : ack.optJSONObject("event");
+                        long id = event == null ? eventAt / 900000L : event.optLong("id", eventAt / 900000L);
+                        if (event != null) markHailHandled(id);
+                        if (firstLocalAlert) {
+                            markLocalStage(stage, eventAt, lat, lon);
+                            if ("critical".equals(stage)) alert(c, (int) r[0], eventAt, false, true);
+                            else mildNotification(c, (int) r[0], eventAt, id);
+                        }
+                    }
+                }
+            }
         } catch (Exception e) {
         } finally {
             scheduleTick(poll);
@@ -180,6 +219,104 @@ public class HailService extends Service {
         return count >= 2;
     }
     void resetRisk() { getSharedPreferences("g", 0).edit().putLong("riskSlot", -1L).putLong("riskAt", 0L).putInt("riskCount", 0).apply(); }
+    JSONObject getAlertPolicy() {
+        long now = System.currentTimeMillis();
+        if (policyCache != null && now - policyCachedAt < 600000L) return policyCache;
+        try {
+            String body = httpGet(TEST_SERVER + "/api/hail-policy");
+            if (body != null) policyCache = new JSONObject(body);
+        } catch (Exception e) { }
+        if (policyCache == null) {
+            policyCache = new JSONObject();
+            try { policyCache.put("minScore", 50).put("mildMaxScore", 64).put("warningEtaSec", 600).put("criticalEtaSec", 300).put("radiusKm", 25); }
+            catch (Exception e) { }
+        }
+        policyCachedAt = now;
+        return policyCache;
+    }
+    String stageFor(int score, int etaSec, JSONObject policy) {
+        if (score < policy.optInt("minScore", 50) || etaSec <= 0 || etaSec > policy.optInt("warningEtaSec", 600)) return null;
+        if (etaSec <= policy.optInt("criticalEtaSec", 300)) return "critical";
+        return score <= policy.optInt("mildMaxScore", 64) ? "mild" : null;
+    }
+    String localStageKey(String stage, long eventAt, double lat, double lon) {
+        return stage + ":" + (eventAt / 900000L) + ":" + Math.round(lat * 100) + ":" + Math.round(lon * 100);
+    }
+    void markLocalStage(String stage, long eventAt, double lat, double lon) {
+        String key = localStageKey(stage, eventAt, lat, lon);
+        SharedPreferences sp = getSharedPreferences("g", 0);
+        String pref = "lastLocal_" + stage;
+        sp.edit().putString(pref, key).apply();
+    }
+    boolean isNewLocalStage(String stage, long eventAt, double lat, double lon) {
+        String key = localStageKey(stage, eventAt, lat, lon);
+        return !key.equals(getSharedPreferences("g", 0).getString("lastLocal_" + stage, ""));
+    }
+    boolean shouldPublishCandidate(String stage, long eventAt, long now, double lat, double lon) {
+        String key = localStageKey(stage, eventAt, lat, lon);
+        SharedPreferences sp = getSharedPreferences("g", 0);
+        String oldKey = sp.getString("lastHailPostKey", "");
+        long oldAt = sp.getLong("lastHailPostAt", 0L);
+        if (key.equals(oldKey) && now - oldAt < 30000L) return false;
+        sp.edit().putString("lastHailPostKey", key).putLong("lastHailPostAt", now).apply();
+        return true;
+    }
+    JSONObject publishHailCandidate(JSONObject c, int score, int etaSec) {
+        try {
+            JSONObject body = new JSONObject().put("lat", c.getDouble("lat")).put("lon", c.getDouble("lon"))
+                .put("score", score).put("etaSec", etaSec).put("deviceId", deviceId());
+            String response = httpPost(TEST_SERVER + "/api/hail-alerts", body.toString());
+            return response == null ? null : new JSONObject(response);
+        } catch (Exception e) { return null; }
+    }
+    String deviceId() {
+        SharedPreferences sp = getSharedPreferences("g", 0);
+        String id = sp.getString("deviceId", null);
+        if (id == null) { id = UUID.randomUUID().toString(); sp.edit().putString("deviceId", id).apply(); }
+        return id;
+    }
+    synchronized boolean markHailHandled(long id) {
+        String value = String.valueOf(id);
+        SharedPreferences sp = getSharedPreferences("g", 0);
+        JSONArray old;
+        try { old = new JSONArray(sp.getString("hailHandled", "[]")); } catch (Exception e) { old = new JSONArray(); }
+        JSONArray next = new JSONArray();
+        // El servidor conserva hasta 200 eventos en vuelo; guardar 500 IDs cubre
+        // varias rotaciones de esa cola sin volver a alertar en cada sondeo.
+        int start = Math.max(0, old.length() - 499);
+        for (int i = start; i < old.length(); i++) {
+            String saved = old.optString(i, "");
+            if (value.equals(saved)) return false;
+            next.put(saved);
+        }
+        next.put(value);
+        sp.edit().putString("hailHandled", next.toString()).apply();
+        return true;
+    }
+    synchronized void checkRemoteHailAlerts(JSONObject c) {
+        try {
+            SharedPreferences sp = getSharedPreferences("g", 0);
+            long cursor = sp.getLong("hailCursor", 0L);
+            String url = TEST_SERVER + "/api/hail-alerts?lat=" + c.getDouble("lat") + "&lon=" + c.getDouble("lon")
+                + "&device=" + deviceId() + "&since=" + cursor;
+            String body = httpGet(url);
+            if (body == null) return;
+            JSONObject result = new JSONObject(body);
+            long next = result.optLong("cursor", cursor);
+            if (next < cursor) { sp.edit().putLong("hailCursor", 0L).apply(); return; }
+            JSONArray events = result.optJSONArray("events");
+            if (events != null) for (int i = 0; i < events.length(); i++) {
+                JSONObject event = events.getJSONObject(i);
+                long id = event.optLong("id", 0L);
+                if (id <= 0L || !markHailHandled(id)) continue;
+                long at = event.optLong("at", 0L);
+                if (at <= System.currentTimeMillis()) continue;
+                if ("critical".equals(event.optString("stage"))) alert(c, event.optInt("score", 50), at, false, true);
+                else if ("mild".equals(event.optString("stage"))) mildNotification(c, event.optInt("score", 50), at, event.optLong("id", 0L));
+            }
+            sp.edit().putLong("hailCursor", next).apply();
+        } catch (Exception e) { }
+    }
     synchronized void checkRemoteTests(JSONObject c) {
         try {
             SharedPreferences sp = getSharedPreferences("g", 0);
@@ -201,7 +338,7 @@ public class HailService extends Service {
                 long at = event.optLong("at", System.currentTimeMillis());
                 if (at < System.currentTimeMillis() - 30000L) continue;
                 int min = (int) Math.max(0, Math.min(30, Math.round((at - System.currentTimeMillis()) / 60000.0)));
-                alert(c, 100, min, true);
+                alert(c, 100, at, true, false);
             }
             sp.edit().putLong("testCursor", latest).apply();
         } catch (Exception e) { }
@@ -239,12 +376,32 @@ public class HailService extends Service {
     String httpGet(String u) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
         c.setConnectTimeout(10000); c.setReadTimeout(15000);
-        if (c.getResponseCode() != 200) return null;
-        BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()));
-        StringBuilder sb = new StringBuilder(); String l;
-        while ((l = r.readLine()) != null) sb.append(l);
-        r.close();
-        return sb.toString();
+        try {
+            if (c.getResponseCode() != 200) return null;
+            BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()));
+            StringBuilder sb = new StringBuilder(); String l;
+            while ((l = r.readLine()) != null) sb.append(l);
+            r.close();
+            return sb.toString();
+        } finally { c.disconnect(); }
+    }
+
+    String httpPost(String u, String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        c.setRequestMethod("POST"); c.setConnectTimeout(10000); c.setReadTimeout(15000); c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        byte[] bytes = body.getBytes("UTF-8");
+        try {
+            java.io.OutputStream output = c.getOutputStream(); output.write(bytes); output.close();
+            int status = c.getResponseCode();
+            java.io.InputStream stream = status >= 200 && status < 400 ? c.getInputStream() : c.getErrorStream();
+            if (stream == null) return null;
+            BufferedReader r = new BufferedReader(new InputStreamReader(stream));
+            StringBuilder sb = new StringBuilder(); String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            r.close();
+            return sb.toString();
+        } finally { c.disconnect(); }
     }
 
     static double arr(JSONObject o, String k, int i) {
@@ -297,21 +454,51 @@ public class HailService extends Service {
     }
 
     // ---------- Alerta ----------
-    void alert(JSONObject c, int pct, int min) { alert(c, pct, min, false); }
-    void alert(JSONObject c, int pct, int min, boolean isTest) {
+    void alert(JSONObject c, int pct, int min) { alert(c, pct, System.currentTimeMillis() + min * 60000L, false, false); }
+    void alert(JSONObject c, int pct, int min, boolean isTest) { alert(c, pct, System.currentTimeMillis() + min * 60000L, isTest, false); }
+    void alert(JSONObject c, int pct, long etaAt, boolean isTest, boolean critical) {
+        long now = System.currentTimeMillis();
+        if (etaAt <= now) {
+            if (!isTest || etaAt < now - 30000L) return;
+            etaAt = now + 5000L;
+        }
         channels();
+        int min = (int) Math.max(0L, Math.ceil((etaAt - System.currentTimeMillis()) / 60000.0));
         Notification n = builder(CH_ALERT).setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle((isTest ? "PRUEBA · " : "") + "¡GRANIZO en ~" + min + " min!").setContentText("Riesgo " + pct + "%. Refugiate bajo techo.")
             .setPriority(Notification.PRIORITY_MAX).setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(openAlert(pct, min, isTest)).setFullScreenIntent(openAlert(pct, min, isTest), true).setAutoCancel(true).build();
+            .setContentIntent(openAlert(pct, etaAt, isTest)).setFullScreenIntent(openAlert(pct, etaAt, isTest), true).setAutoCancel(true).build();
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(2, n);
-        final JSONObject cc = c; final int mm = min;
-        main.post(new Runnable() { public void run() { playAlarm(cc, mm); } });
+        final JSONObject cc = c; final long at = etaAt; final boolean urgent = critical;
+        main.post(new Runnable() { public void run() { playAlarm(cc, at, urgent); } });
     }
 
-    void playAlarm(JSONObject c, int min) {
+    void mildNotification(JSONObject c, int pct, long etaAt, long eventId) {
+        if (etaAt <= System.currentTimeMillis()) return;
+        channels();
+        int min = (int) Math.max(1L, Math.ceil((etaAt - System.currentTimeMillis()) / 60000.0));
+        Uri sound = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.alerta_granizo_v8);
+        AudioAttributes attrs = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        Notification.Builder b = builder(CH_MILD).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Preaviso de granizo leve")
+            .setContentText("Riesgo " + pct + "% · estimado en " + min + " min. Este aviso respeta silencio y No molestar.")
+            .setCategory(Notification.CATEGORY_EVENT).setPriority(Notification.PRIORITY_DEFAULT)
+            .setContentIntent(openApp()).setAutoCancel(true).setOnlyAlertOnce(true);
+        if (Build.VERSION.SDK_INT < 26) b.setSound(sound, attrs);
+        if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(Math.max(1000L, etaAt - System.currentTimeMillis()));
+        int id = 1000 + (int) (Math.abs(eventId) % 2_000_000_000L);
+        ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(id, b.build());
+        if (Build.VERSION.SDK_INT < 26) main.postDelayed(new Runnable() { public void run() {
+            ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(id);
+        } }, Math.max(1000L, etaAt - System.currentTimeMillis()));
+    }
+
+    void playAlarm(JSONObject c, long etaAt, boolean critical) {
         stopAlarm();
-        ringing = true; curCfg = c; curMin = min;
+        ringing = true; curCfg = c; criticalRinging = critical; criticalEtaAt = critical ? etaAt : 0L;
+        curMin = (int) Math.max(0L, Math.ceil((etaAt - System.currentTimeMillis()) / 60000.0));
+        if (critical) { raiseAlarmVolume(); main.removeCallbacks(etaStopR); main.post(etaStopR); }
         if (c.optBoolean("flash", false)) startTorchStrobe();
         if (c.optBoolean("voice", true)) {
             tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
@@ -327,6 +514,21 @@ public class HailService extends Service {
             if (Build.VERSION.SDK_INT >= 26) vb.vibrate(VibrationEffect.createWaveform(pat, 0)); else vb.vibrate(pat, 0);
         }
         armIdleMute();
+    }
+
+    void raiseAlarmVolume() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (savedAlarmVolume < 0) savedAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM);
+            am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
+        } catch (Exception e) { }
+    }
+
+    void restoreAlarmVolume() {
+        if (savedAlarmVolume < 0) return;
+        try { ((AudioManager) getSystemService(Context.AUDIO_SERVICE)).setStreamVolume(AudioManager.STREAM_ALARM, savedAlarmVolume, 0); }
+        catch (Exception e) { }
+        savedAlarmVolume = -1;
     }
 
     void startTorchStrobe() {
@@ -379,12 +581,14 @@ public class HailService extends Service {
     // tono -> voz -> tono -> voz ... hasta silenciar
     void cycle() {
         if (!ringing) return;
+        if (criticalRinging && criticalEtaAt > 0L && System.currentTimeMillis() >= criticalEtaAt) { stopAlarm(); cancelUrgentNotification(); return; }
         try {
-            int res = getResources().getIdentifier(curCfg.optString("sound", "alerta"), "raw", getPackageName());
+            String soundName = criticalRinging ? "alerta_inminente" : curCfg.optString("sound", "alerta");
+            int res = getResources().getIdentifier(soundName, "raw", getPackageName());
             if (res == 0) { speak(); return; }
             if (mp != null) mp.release();
             mp = MediaPlayer.create(this, res, alarmAttrs(), AudioManager.AUDIO_SESSION_ID_GENERATE);
-            float v = curCfg.optInt("volume", 80) / 100f;
+            float v = criticalRinging ? 1f : curCfg.optInt("volume", 80) / 100f;
             mp.setVolume(v, v);
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 public void onCompletion(MediaPlayer m) { speak(); }
@@ -395,10 +599,13 @@ public class HailService extends Service {
 
     void speak() {
         if (!ringing) return;
+        if (criticalRinging && criticalEtaAt > 0L && System.currentTimeMillis() >= criticalEtaAt) { stopAlarm(); cancelUrgentNotification(); return; }
         if (tts == null || !curCfg.optBoolean("voice", true)) { main.postDelayed(cycleR, 600); return; }
         try {
-            String text = curMin <= 1 ? "Granizo inminente. Busque refugio ahora."
-                : "Alerta de granizo. Granizo en " + curMin + " minutos. Busque refugio.";
+            long seconds = criticalRinging ? Math.max(0L, (long) Math.ceil((criticalEtaAt - System.currentTimeMillis()) / 1000.0)) : 0L;
+            String text = criticalRinging
+                ? (seconds <= 1 ? "Granizo inminente. Busque refugio ahora." : "Granizo en " + seconds + " segundos. Refugiese bajo techo ahora.")
+                : (curMin <= 1 ? "Granizo inminente. Busque refugio ahora." : "Alerta de granizo. Granizo en " + curMin + " minutos. Busque refugio.");
             tts.setAudioAttributes(alarmAttrs());
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 public void onStart(String id) { }
@@ -406,7 +613,7 @@ public class HailService extends Service {
                 public void onError(String id) { main.postDelayed(cycleR, 400); }
             });
             Bundle b = new Bundle();
-            b.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, curCfg.optInt("volume", 80) / 100f);
+            b.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, criticalRinging ? 1f : curCfg.optInt("volume", 80) / 100f);
             b.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM);
             if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, b, "g") != TextToSpeech.SUCCESS) main.postDelayed(cycleR, 600);
         } catch (Exception e) { main.postDelayed(cycleR, 1000); }
@@ -414,7 +621,9 @@ public class HailService extends Service {
 
     void stopAlarm() {
         ringing = false;
+        criticalRinging = false; criticalEtaAt = 0L;
         main.removeCallbacks(idleMuteR);
+        main.removeCallbacks(etaStopR);
         main.removeCallbacks(cycleR);
         stopTorch();
         try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception e) { }
@@ -422,5 +631,8 @@ public class HailService extends Service {
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }
         tts = null;
         try { ((Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).cancel(); } catch (Exception e) { }
+        restoreAlarmVolume();
     }
+
+    void cancelUrgentNotification() { ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(2); }
 }
