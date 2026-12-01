@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f9f9ff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Alerta de granizo en tiempo real">
+<title>Granilert</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>GRANI<span>LERT</span></h1>
+  <div class="topr">
+    <span id="chip" class="chip">Pausado</span>
+    <button id="btnSettings" class="icon" aria-label="Abrir ajustes">⚙</button>
+  </div>
+</header>
+
+<main>
+  <section id="status" class="ok" style="--p:0" aria-live="polite">
+    <div class="blob"><div id="stIcon">✓</div></div>
+    <h2 id="stTitle">Sin granizo</h2>
+    <p id="stSub">Tocá "Activar" para comenzar</p>
+    <div class="meter"><i></i></div>
+    <small id="scoreTxt">Riesgo 0 / 100</small>
+  </section>
+
+  <button id="btnStart" class="big">ACTIVAR VIGILANCIA</button>
+
+  <section class="card">
+    <div class="row">
+      <span class="loc">📍 <b id="locName">—</b></span>
+      <small id="lastCheck">—</small>
+    </div>
+    <div id="timeline" class="timeline" aria-label="Riesgo por tramo de 15 minutos"></div>
+    <div id="tlLabels" class="tlLabels"></div>
+    <small class="hint">Próximos 60 min · cada barra = 15 min · la línea marca tu umbral</small>
+  </section>
+
+  <div class="two">
+    <button id="btnReport" class="ghost">🧊 Cayó granizo acá</button>
+    <button id="btnTest" class="ghost">🔔 Probar alerta</button>
+  </div>
+  <small class="hint center">Estimación por modelo meteorológico, no es un aviso oficial.</small>
+</main>
+
+<div id="settings" class="panel hidden" role="dialog" aria-modal="true" aria-label="Ajustes">
+  <div class="panelHead"><h2>Ajustes</h2><button id="btnClose" class="icon" aria-label="Cerrar ajustes">✕</button></div>
+  <small class="hint">Se guardan automáticamente.</small>
+
+  <section class="group">
+    <h3>Ubicación</h3>
+    <label>Fuente
+      <select id="useGps"><option value="0">Manual</option><option value="1">GPS</option></select>
+    </label>
+    <div id="manualLoc">
+      <label>Buscar ciudad
+        <div class="search">
+          <input id="citySearch" type="search" placeholder="Ej: Córdoba" autocomplete="off">
+          <button id="btnCity" type="button" class="small">Buscar</button>
+        </div>
+      </label>
+      <div id="cityResults" class="results"></div>
+      <label>Nombre <input id="locNameIn" type="text"></label>
+      <div class="two">
+        <label>Latitud <input id="lat" type="number" step="0.0001" min="-90" max="90"></label>
+        <label>Longitud <input id="lon" type="number" step="0.0001" min="-180" max="180"></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="group">
+    <h3>Detección</h3>
+    <label>Anticipación: <b id="minutesV"></b> min
+      <input id="minutes" type="range" min="5" max="30" step="1">
+    </label>
+    <label>Sensibilidad (umbral): <b id="thresholdV"></b>
+      <input id="threshold" type="range" min="30" max="90" step="5">
+    </label>
+    <small class="hint">Umbral bajo = más alertas. Alta ≈ 40, normal 50, estricta 70.</small>
+    <label>Consultar cada: <b id="pollV"></b> s
+      <input id="pollSec" type="range" min="30" max="600" step="30">
+    </label>
+    <label class="chk"><span>IA aprende de mis reportes</span><input id="learn" type="checkbox"></label>
+    <small class="hint" id="modelInfo"></small>
+    <button id="btnResetModel" class="ghost" type="button">Reiniciar lo aprendido</button>
+  </section>
+
+  <section class="group">
+    <h3>Alerta</h3>
+    <label>Sonido
+      <select id="sound">
+        <option value="alerta">Alerta temprana</option>
+        <option value="sismica">Sísmica (tonos alternados)</option>
+        <option value="sirena">Sirena</option>
+        <option value="pulso">Pulso agudo</option>
+      </select>
+    </label>
+    <label>Volumen: <b id="volumeV"></b>%
+      <input id="volume" type="range" min="10" max="100" step="5">
+    </label>
+    <label class="chk"><span>Voz: "Granizo en N minutos"</span><input id="voice" type="checkbox"></label>
+    <label class="chk"><span>Repetir sonido hasta confirmar</span><input id="repeat" type="checkbox"></label>
+    <label class="chk"><span>Vibrar</span><input id="vibrate" type="checkbox"></label>
+    <label class="chk"><span>Notificación del sistema</span><input id="notify" type="checkbox"></label>
+    <label>Reavisar tras confirmar: <b id="cooldownV"></b> min
+      <input id="cooldown" type="range" min="5" max="120" step="5">
+    </label>
+  </section>
+
+  <section class="group">
+    <h3>Segundo plano y energía</h3>
+    <label class="chk"><span>Avisar con la app cerrada (APK)</span><input id="bg" type="checkbox"></label>
+    <label class="chk"><span>Mantener pantalla encendida</span><input id="wake" type="checkbox"></label>
+    <label class="chk"><span>Horario silencioso (sin sonido)</span><input id="quiet" type="checkbox"></label>
+    <div class="two" id="quietRow">
+      <label>Desde <input id="quietFrom" type="time"></label>
+      <label>Hasta <input id="quietTo" type="time"></label>
+    </div>
+  </section>
+
+  <button id="btnReset" class="ghost" type="button">Restablecer ajustes</button>
+  <small class="hint">Datos: Open-Meteo (CAPE, índice de inestabilidad, código meteorológico). Es una estimación, no un pronóstico oficial.</small>
+</div>
+
+<div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo">
+  <div class="alertBox">
+    <div class="alertIcon">🧊</div>
+    <h1>¡GRANIZO!</h1>
+    <div id="alEta" class="eta">--</div>
+    <p id="alWhy"></p>
+    <p class="tip">Refugiate bajo techo. Guardá el auto bajo cubierta. Alejate de las ventanas.</p>
+    <div id="fbRow" class="fb"><button id="fbYes">Cayó granizo</button><button id="fbNo">No cayó</button></div>
+    <div class="actions">
+      <button id="alMute">Silenciar</button>
+      <button id="alOk">Entendido</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="detector.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

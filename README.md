@@ -34,3 +34,11 @@ APK en `android/app/build/outputs/apk/debug/app-debug.apk`.
 2. GitHub → pestaña **Actions** → "Build APK" (tarda ~5 min).
 3. Al terminar, el APK queda en **Releases** (`Granilert APK N` → `app-debug.apk`), descargable directo desde el celular. También en el artifact `Granilert-apk` (viene dentro de un .zip).
 4. Instalar permitiendo "orígenes desconocidos".
+
+## Novedades (v1.1)
+- Interfaz Material 3 Expressive: paleta tonal azul hielo (claro/oscuro automático), formas grandes y redondeadas, forma orgánica animada en el estado, medidor, botones que cambian de forma al tocarlos, interruptores y sliders M3, snackbar y línea de tiempo con horas y umbral.
+- Buscar ciudad por nombre (Open-Meteo Geocoding) en lugar de tipear coordenadas; validación de coordenadas.
+- Consultas con tiempo límite (15 s) y sin solapamiento; reintento automático al volver la conexión.
+- Reportes "Cayó / No cayó" con confirmación, y botón para reiniciar lo aprendido.
+- Accesibilidad: roles ARIA, objetivos táctiles grandes, sin parpadeo con "reducir movimiento", cerrar ajustes con Esc.
+- Servidor: cabeceras básicas y caché de sonidos; service worker v4 (solo GET).
