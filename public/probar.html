@@ -87,24 +87,24 @@ try { const S = JSON.parse(localStorage.getItem('granilert') || '{}'); if (S.sou
 
 const ctx = () => { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); return ac; };
 async function buf(n) { if (!bufs[n]) { const r = await fetch('sounds/' + n + '.wav'); bufs[n] = await ctx().decodeAudioData(await r.arrayBuffer()); } return bufs[n]; }
-function speak() {
+function speak(maxVolume = false) {
   return new Promise(res => {
     if (!$('voice').checked || !('speechSynthesis' in window)) return res();
     const m = Math.max(0, Math.round((etaT - Date.now()) / 60000));
     const u = new SpeechSynthesisUtterance(m <= 1 ? 'Granizo inminente. Busque refugio ahora.' : 'Alerta de granizo. Granizo en ' + m + ' minutos. Busque refugio.');
-    u.lang = 'es-AR'; u.volume = +$('vol').value / 100; u.onend = u.onerror = res;
+    u.lang = 'es-AR'; u.volume = maxVolume ? 1 : +$('vol').value / 100; u.onend = u.onerror = res;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
-async function startSound() {
+async function startSound(maxVolume = false) {
   stopSound(); ringing = true; const my = token;
   try {
     const c = ctx(), b = await buf($('snd').value);
     do {
       if (!ringing || my !== token) break;
-      await new Promise(res => { src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = +$('vol').value / 100; src.connect(g); g.connect(c.destination); src.onended = res; src.start(); });
+      await new Promise(res => { src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = maxVolume ? 1 : +$('vol').value / 100; src.connect(g); g.connect(c.destination); src.onended = res; src.start(); });
       if (!ringing || my !== token) break;
-      await speak();
+      await speak(maxVolume);
     } while ($('rep').checked && ringing && my === token);
   } catch (e) { toast('No se pudo reproducir el sonido'); }
 }
@@ -115,7 +115,7 @@ function armIdleMute() { clearTimeout(idleMuteT); idleMuteT = setTimeout(() => {
 function fire() {
   ctx(); etaT = Date.now() + +$('min').value * 60000;
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  startSound(); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  startSound(true); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
 }
 function closeAlert() { $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); clearTimeout(idleMuteT); if (navigator.vibrate) navigator.vibrate(0); }
 
@@ -132,7 +132,7 @@ $('fire').onclick = async () => {
   const minutes = +$('min').value; stayAtNow = minutes === 0;
   ctx(); etaT = Date.now() + minutes * 60000;
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  startSound(); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  startSound(true); armIdleMute(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
   $('fire').disabled = true;
   try {
     const r = await fetch('/api/test-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes }) });

@@ -29,7 +29,7 @@ const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false;
-let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false;
+let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false;
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -108,14 +108,14 @@ function triggerAlert(best, etaMs, force, isTest) {
     if (activeKey) updateEta(etaTarget);
     return;
   }
-  activeKey = key; alertIsTest = !!isTest; muted = false; etaTarget = best.p.t;
+  activeKey = key; alertIsTest = !!isTest; alertMaxVolume = !!isTest || etaMs <= 5 * 60 * 1000; muted = false; etaTarget = best.p.t;
   $('alert').classList.remove('hidden');
   $('alert').classList.toggle('is-test', !!isTest);
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
   updateEta(best.p.t);
   startStrobe();
   armIdleMute();
-  if (!inQuiet() && (force || !(NAT && S.bg))) { startSound(); if (S.vibrate && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
+  if (!inQuiet() && (force || !(NAT && S.bg))) { startSound(alertMaxVolume); if (S.vibrate && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round(etaMs / 60000)) + ' min!', $('alWhy').textContent);
 }
 function updateEta(t) {
@@ -179,7 +179,7 @@ function armIdleMute() {
 }
 function closeAlert() {
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
-  activeKey = null; alertIsTest = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
+  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test'); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
 }
 $('alClose').onclick = () => { dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };
 ['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => {
@@ -210,25 +210,25 @@ async function buf(n) {
   if (!bufs[n]) { const r = await fetch('sounds/' + n + '.wav'); bufs[n] = await ctx().decodeAudioData(await r.arrayBuffer()); }
   return bufs[n];
 }
-function speakText() {
+function speakText(maxVolume) {
   return new Promise(res => {
     if (!S.voice || !('speechSynthesis' in window)) return res();
     const m = Math.max(0, Math.round((etaTarget - Date.now()) / 60000));
     const u = new SpeechSynthesisUtterance(m <= 1 ? 'Granizo inminente. Busque refugio ahora.' : 'Alerta de granizo. Granizo en ' + m + ' minutos. Busque refugio.');
-    u.lang = 'es-AR'; u.volume = S.volume / 100; u.onend = u.onerror = res;
+    u.lang = 'es-AR'; u.volume = maxVolume ? 1 : S.volume / 100; u.onend = u.onerror = res;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
-async function startSound() {
+async function startSound(maxVolume = false) {
   stopSound(); ringing = true; const my = token, c = ctx(), b = await buf(S.sound);
   do {
     if (!ringing || my !== token) break;
     await new Promise(res => {
-      src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = S.volume / 100;
+      src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = maxVolume ? 1 : S.volume / 100;
       src.connect(g); g.connect(c.destination); src.onended = res; src.start();
     });
     if (!ringing || my !== token) break;
-    await speakText();
+    await speakText(maxVolume);
   } while (S.repeat && ringing && my === token);
 }
 function stopSound() {

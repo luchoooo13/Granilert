@@ -53,6 +53,7 @@ public class HailService extends Service {
     long criticalEtaAt = 0L;
     int savedAlarmVolume = -1;
     boolean criticalRinging = false;
+    boolean maxVolumeRinging = false;
     JSONObject policyCache;
     long policyCachedAt = 0L;
     CameraManager cameraManager;
@@ -469,8 +470,8 @@ public class HailService extends Service {
             .setPriority(Notification.PRIORITY_MAX).setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(openAlert(pct, etaAt, isTest)).setFullScreenIntent(openAlert(pct, etaAt, isTest), true).setAutoCancel(true).build();
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(2, n);
-        final JSONObject cc = c; final long at = etaAt; final boolean urgent = critical;
-        main.post(new Runnable() { public void run() { playAlarm(cc, at, urgent); } });
+        final JSONObject cc = c; final long at = etaAt; final boolean urgent = critical; final boolean loud = critical || isTest;
+        main.post(new Runnable() { public void run() { playAlarm(cc, at, urgent, loud); } });
     }
 
     void mildNotification(JSONObject c, int pct, long etaAt, long eventId) {
@@ -494,11 +495,12 @@ public class HailService extends Service {
         } }, Math.max(1000L, etaAt - System.currentTimeMillis()));
     }
 
-    void playAlarm(JSONObject c, long etaAt, boolean critical) {
+    void playAlarm(JSONObject c, long etaAt, boolean critical, boolean maxVolume) {
         stopAlarm();
-        ringing = true; curCfg = c; criticalRinging = critical; criticalEtaAt = critical ? etaAt : 0L;
+        ringing = true; curCfg = c; criticalRinging = critical; maxVolumeRinging = maxVolume; criticalEtaAt = critical ? etaAt : 0L;
         curMin = (int) Math.max(0L, Math.ceil((etaAt - System.currentTimeMillis()) / 60000.0));
-        if (critical) { raiseAlarmVolume(); main.removeCallbacks(etaStopR); main.post(etaStopR); }
+        if (maxVolume) raiseAlarmVolume();
+        if (critical) { main.removeCallbacks(etaStopR); main.post(etaStopR); }
         if (c.optBoolean("flash", false)) startTorchStrobe();
         if (c.optBoolean("voice", true)) {
             tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
@@ -588,7 +590,7 @@ public class HailService extends Service {
             if (res == 0) { speak(); return; }
             if (mp != null) mp.release();
             mp = MediaPlayer.create(this, res, alarmAttrs(), AudioManager.AUDIO_SESSION_ID_GENERATE);
-            float v = criticalRinging ? 1f : curCfg.optInt("volume", 80) / 100f;
+            float v = maxVolumeRinging ? 1f : curCfg.optInt("volume", 80) / 100f;
             mp.setVolume(v, v);
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 public void onCompletion(MediaPlayer m) { speak(); }
@@ -613,7 +615,7 @@ public class HailService extends Service {
                 public void onError(String id) { main.postDelayed(cycleR, 400); }
             });
             Bundle b = new Bundle();
-            b.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, criticalRinging ? 1f : curCfg.optInt("volume", 80) / 100f);
+            b.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, maxVolumeRinging ? 1f : curCfg.optInt("volume", 80) / 100f);
             b.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM);
             if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, b, "g") != TextToSpeech.SUCCESS) main.postDelayed(cycleR, 600);
         } catch (Exception e) { main.postDelayed(cycleR, 1000); }
@@ -622,6 +624,7 @@ public class HailService extends Service {
     void stopAlarm() {
         ringing = false;
         criticalRinging = false; criticalEtaAt = 0L;
+        maxVolumeRinging = false;
         main.removeCallbacks(idleMuteR);
         main.removeCallbacks(etaStopR);
         main.removeCallbacks(cycleR);
