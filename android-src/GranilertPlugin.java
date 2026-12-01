@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -34,6 +35,18 @@ public class GranilertPlugin extends Plugin {
     public void mute(PluginCall call) {
         getContext().startService(svc("MUTE"));
         call.resolve();
+    }
+
+    // La web pregunta si la app se abrió desde una alerta; devuelve los datos una sola vez
+    @PluginMethod
+    public void pendingAlert(PluginCall call) {
+        JSObject r = new JSObject();
+        if (MainActivity.alertEta > 0) {
+            r.put("eta", MainActivity.alertEta);
+            r.put("pct", MainActivity.alertPct);
+            MainActivity.alertEta = 0;
+        }
+        call.resolve(r);
     }
 
     @PluginMethod
