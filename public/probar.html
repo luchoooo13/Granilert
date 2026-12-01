@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b14">
+<title>Granilert · Pruebas de alerta</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+.pg{max-width:520px;margin:0 auto;padding:10px 18px 40px;display:flex;flex-direction:column;gap:16px}
+.pbox{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid var(--line);border-radius:26px;padding:20px;display:flex;flex-direction:column;gap:16px}
+.pbox h2{font-size:20px}
+.pbox label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--mut)}
+.pbox label b{color:var(--tx)}
+.pbox label.row{flex-direction:row;align-items:center;justify-content:space-between;color:var(--tx);font-size:15px}
+.pbox input[type=range]{width:100%;accent-color:var(--ice);min-height:30px}
+.pbox input[type=checkbox]{width:22px;height:22px;accent-color:var(--ice)}
+.pbox select{background:var(--glass);border:1px solid var(--line);color:var(--tx);padding:13px;border-radius:12px;font:inherit;width:100%}
+.presets{display:flex;gap:8px;flex-wrap:wrap}
+.presets button{flex:1;min-width:84px;padding:11px 8px;border-radius:99px;background:var(--glass);border:1px solid var(--line);font-size:14px}
+.fire{background:linear-gradient(180deg,#ff3b4e,#c4001a);border:0;border-radius:18px;padding:20px;font-weight:800;font-size:17px;letter-spacing:1px;color:#fff}
+.fire:active{transform:scale(.98)}
+.back{display:grid;place-items:center;text-decoration:none;color:inherit}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>GRANI<span>LERT</span></h1>
+  <a class="icon back" href="index.html" aria-label="Volver a la app">←</a>
+</header>
+
+<div class="pg">
+  <section class="pbox">
+    <h2>🧪 Probar alerta</h2>
+    <small>Dispara la pantalla de alerta completa con sonido y voz, sin datos reales del clima. Sirve para chequear volumen, sonido y cómo se ve en tu pantalla.</small>
+
+    <label>Granizo en: <b><span id="minV">8</span> min</b>
+      <input id="min" type="range" min="0" max="30" step="1" value="8">
+    </label>
+    <div class="presets">
+      <button type="button" data-m="0">Ahora</button>
+      <button type="button" data-m="2">2 min</button>
+      <button type="button" data-m="8">8 min</button>
+      <button type="button" data-m="20">20 min</button>
+    </div>
+
+    <label>Sonido
+      <select id="snd">
+        <option value="alerta">Alerta temprana</option>
+        <option value="sismica">Sísmica</option>
+        <option value="sirena">Sirena</option>
+        <option value="pulso">Pulso agudo</option>
+      </select>
+    </label>
+    <label>Volumen: <b><span id="volV">80</span>%</b>
+      <input id="vol" type="range" min="10" max="100" step="5" value="80">
+    </label>
+    <label class="row"><span>Voz ("Granizo en N minutos")</span><input id="voice" type="checkbox" checked></label>
+    <label class="row"><span>Repetir hasta silenciar</span><input id="rep" type="checkbox" checked></label>
+    <label class="row"><span>Vibrar</span><input id="vib" type="checkbox" checked></label>
+
+    <button id="fire" class="fire" type="button">🚨 DISPARAR ALERTA</button>
+    <button id="sendApp" class="ghost" type="button">📲 Disparar en la app abierta (otra pestaña)</button>
+    <small id="msg" class="hint"></small>
+  </section>
+  <small class="hint center">Es solo una prueba: no avisa a nadie ni usa el clima real.</small>
+</div>
+
+<div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo (prueba)">
+  <div class="waves"><i></i><i></i><i></i></div>
+  <div class="alertBox">
+    <div class="tag">ALERTA DE GRANIZO</div>
+    <div class="alertIcon">🧊</div>
+    <div id="alEta" class="eta">--</div>
+    <p id="alWhy">Prueba de alerta</p>
+    <p class="tip">Buscá refugio bajo techo, alejate de ventanas y guardá el auto.</p>
+    <div class="actions"><button id="alMute">🔇 Silenciar</button><button id="alOk">Entendido</button></div>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let ac = null, ringing = false, token = 0, src = null, etaT = 0, etaI = null; const bufs = {};
+const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
+try { const S = JSON.parse(localStorage.getItem('granilert') || '{}'); if (S.sound) $('snd').value = S.sound; if (S.volume) { $('vol').value = S.volume; } } catch (e) {}
+
+const ctx = () => { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); return ac; };
+async function buf(n) { if (!bufs[n]) { const r = await fetch('sounds/' + n + '.wav'); bufs[n] = await ctx().decodeAudioData(await r.arrayBuffer()); } return bufs[n]; }
+function speak() {
+  return new Promise(res => {
+    if (!$('voice').checked || !('speechSynthesis' in window)) return res();
+    const m = Math.max(0, Math.round((etaT - Date.now()) / 60000));
+    const u = new SpeechSynthesisUtterance(m <= 1 ? 'Granizo inminente. Busque refugio ahora.' : 'Alerta de granizo. Granizo en ' + m + ' minutos. Busque refugio.');
+    u.lang = 'es-AR'; u.volume = +$('vol').value / 100; u.onend = u.onerror = res;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  });
+}
+async function startSound() {
+  stopSound(); ringing = true; const my = token;
+  try {
+    const c = ctx(), b = await buf($('snd').value);
+    do {
+      if (!ringing || my !== token) break;
+      await new Promise(res => { src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = +$('vol').value / 100; src.connect(g); g.connect(c.destination); src.onended = res; src.start(); });
+      if (!ringing || my !== token) break;
+      await speak();
+    } while ($('rep').checked && ringing && my === token);
+  } catch (e) { toast('No se pudo reproducir el sonido'); }
+}
+function stopSound() { ringing = false; token++; try { src && src.stop(); } catch (e) {} src = null; try { speechSynthesis.cancel(); } catch (e) {} }
+
+function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); }
+function fire() {
+  ctx(); etaT = Date.now() + +$('min').value * 60000;
+  $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
+  startSound(); if ($('vib').checked && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+}
+function closeAlert() { $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); if (navigator.vibrate) navigator.vibrate(0); }
+
+$('fire').onclick = fire;
+$('alOk').onclick = closeAlert;
+$('alMute').onclick = () => { stopSound(); if (navigator.vibrate) navigator.vibrate(0); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAlert(); });
+$('min').oninput = () => { $('minV').textContent = $('min').value; };
+$('vol').oninput = () => { $('volV').textContent = $('vol').value; };
+$('volV').textContent = $('vol').value;
+document.querySelectorAll('.presets button').forEach(b => b.onclick = () => { $('min').value = b.dataset.m; $('minV').textContent = b.dataset.m; });
+$('snd').onchange = () => { ctx(); startSound(); setTimeout(() => { if (!$('alert').classList.contains('hidden')) return; stopSound(); }, 1800); };
+$('sendApp').onclick = () => {
+  if (!('BroadcastChannel' in window)) return toast('Este navegador no permite enviar a otra pestaña');
+  new BroadcastChannel('granilert-test').postMessage({ type: 'alert', minutes: +$('min').value });
+  $('msg').textContent = 'Enviado. Si la app está abierta en otra pestaña de este mismo navegador, muestra la alerta ahí.';
+};
+</script>
+</body>
+</html>
