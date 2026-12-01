@@ -73,11 +73,11 @@
   <small class="hint center">La prueba se envía a todas las instalaciones conectadas a este servidor. Los dispositivos Android deben tener Granilert vigilando y conexión a internet.</small>
 </div>
 
-<div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo (prueba)">
-  <button id="alClose" class="alertClose" type="button" aria-label="Cerrar alerta">× <span>Cerrar</span></button>
+  <div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo (prueba)">
+  <button id="alClose" class="alertClose" type="button" aria-label="Apagar alarma">× <span>Apagar alarma</span></button>
   <div class="waves"><i></i><i></i><i></i></div>
   <div class="alertBox">
-    <div class="tag">ALERTA DE GRANIZO</div>
+    <div id="alTag" class="tag">ALERTA DE GRANIZO</div>
     <div class="alertIcon">🧊</div>
     <div id="alEta" class="eta">--</div>
     <p id="alWhy">Prueba de alerta</p>
@@ -134,12 +134,12 @@ $('min').oninput = () => { $('minV').textContent = $('min').value; };
 $('vol').oninput = () => { $('volV').textContent = $('vol').value; };
 $('volV').textContent = $('vol').value;
 document.querySelectorAll('.presets button').forEach(b => b.onclick = () => { $('min').value = b.dataset.m; $('minV').textContent = b.dataset.m; });
-$('snd').onchange = () => { ctx(); startSound(); setTimeout(() => { if (!$('alert').classList.contains('hidden')) return; stopSound(); }, 1800); };
+    $('snd').onchange = () => { if ($('level').value === 'mild' && !$('alert').classList.contains('hidden')) return; ctx(); startSound(); setTimeout(() => { if (!$('alert').classList.contains('hidden')) return; stopSound(); }, 1800); };
 $('fire').onclick = async () => {
-  const minutes = +$('min').value; stayAtNow = minutes === 0;
+  const minutes = +$('min').value, level = $('level').value, mild = level === 'mild'; stayAtNow = minutes === 0;
   ctx(); etaT = Date.now() + minutes * 60000;
-  $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  startSound(true, 'alerta_inminente'); armIdleMute(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  $('alert').classList.remove('hidden'); $('alert').classList.toggle('is-mild', mild); $('alTag').textContent = mild ? 'SIMULACRO LEVE' : 'ALERTA DE GRANIZO'; tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
+  if (!mild) { startSound(true, 'alerta_inminente'); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
   $('fire').disabled = true;
   try {
     const level = $('level').value;

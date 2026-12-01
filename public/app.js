@@ -102,7 +102,7 @@ function inQuiet() {
   const a = +f[0] * 60 + +f[1], b = +t[0] * 60 + +t[1];
   return a <= b ? m >= a && m < b : m >= a || m < b;
 }
-function triggerAlert(best, etaMs, force, isTest, fromNotification) {
+function triggerAlert(best, etaMs, force, isTest, fromNotification, silent) {
   const key = String(best.p.t);
   if (!force && !fromNotification && (Date.now() < dismissedUntil || activeKey || key === expiredKey || best.p.t <= Date.now())) {
     if (activeKey) updateEta(etaTarget);
@@ -120,8 +120,8 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification) {
   updateEta(best.p.t);
   startStrobe();
   armIdleMute();
-  if (!inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound);
-  if ((alertMaxVolume || S.vibrate) && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  if (!silent && !inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound);
+  if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round(etaMs / 60000)) + ' min!', $('alWhy').textContent);
 }
 function updateEta(t) {
@@ -333,7 +333,8 @@ async function pollRemoteTests() {
     for (const event of (data.events || [])) {
       const target = Number(event.at) || (Date.now() + Math.max(0, Number(event.minutes) || 0) * 60000);
       etaTarget = target;
-      triggerAlert({ p: { t: target }, why: ['Prueba de alerta enviada desde otro dispositivo'] }, Math.max(0, target - Date.now()), true, true);
+      const mild = event.level === 'mild';
+      triggerAlert({ p: { t: target }, s: Number(event.score) || (mild ? 60 : 100), why: [mild ? 'Prueba leve enviada desde otro dispositivo' : 'Prueba de alerta enviada desde otro dispositivo'] }, Math.max(0, target - Date.now()), true, true, false, mild);
     }
   } catch (e) { /* La vigilancia meteorológica continúa si el canal de prueba no está disponible. */ }
   finally { remoteTestBusy = false; }

@@ -498,7 +498,7 @@ public class HailService extends Service {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
         Notification.Builder b = builder(CH_MILD).setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Preaviso de granizo leve")
-            .setContentText("Riesgo " + pct + "% · estimado en " + min + " min. Este aviso respeta silencio y No molestar.")
+            .setContentText("Riesgo " + pct + "% · estimado en " + min + " min. Tocá para ver la alerta completa.")
             .setCategory(Notification.CATEGORY_EVENT).setPriority(Notification.PRIORITY_DEFAULT)
             .setContentIntent(openAlert(pct, etaAt, false)).setAutoCancel(true).setOnlyAlertOnce(true);
         if (Build.VERSION.SDK_INT < 26) b.setSound(sound, attrs);
