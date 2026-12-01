@@ -1,12 +1,72 @@
 package com.granilert.app;
 
+import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.WindowManager;
+import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    // Datos de la alerta que abrió la app (los lee GranilertPlugin.pendingAlert)
+    public static long alertEta = 0;
+    public static int alertPct = 0;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GranilertPlugin.class);
         super.onCreate(savedInstanceState);
+        take(getIntent());
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        take(intent);
+        notifyWeb();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        notifyWeb();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        overLock(false);
+    }
+
+    // Si viene de una alerta: encender pantalla y mostrarse sobre el bloqueo
+    private void take(Intent i) {
+        if (i != null && i.getBooleanExtra("alert", false)) {
+            alertEta = i.getLongExtra("eta", 0);
+            alertPct = i.getIntExtra("pct", 0);
+            i.removeExtra("alert");
+            overLock(true);
+        }
+    }
+
+    private void overLock(boolean on) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on);
+            setTurnScreenOn(on);
+        } else {
+            int f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+            if (on) getWindow().addFlags(f); else getWindow().clearFlags(f);
+        }
+    }
+
+    private void notifyWeb() {
+        try {
+            final WebView wv = getBridge().getWebView();
+            wv.post(new Runnable() {
+                public void run() {
+                    wv.evaluateJavascript("window.dispatchEvent(new Event('granilert-alert'))", null);
+                }
+            });
+        } catch (Exception e) { }
     }
 }
