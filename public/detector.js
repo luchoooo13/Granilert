@@ -26,11 +26,12 @@
     if (p.precip >= 2) w.push('Lluvia intensa');
     return w;
   }
+  const ft = u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 15000); return fetch(u, { signal: c.signal }).finally(() => clearTimeout(t)); };
   async function fetchPoints(lat, lon) {
     const base = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&timezone=GMT&forecast_days=2&past_minutely_15=2&wind_speed_unit=ms';
     const mi = 'weather_code,cape,lifted_index,precipitation,wind_gusts_10m';
-    let r = await fetch(base + '&minutely_15=' + mi + '&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa');
-    if (!r.ok) r = await fetch(base + '&minutely_15=weather_code,cape,precipitation,wind_gusts_10m&hourly=freezing_level_height');
+    let r = await ft(base + '&minutely_15=' + mi + '&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa');
+    if (!r.ok) r = await ft(base + '&minutely_15=weather_code,cape,precipitation,wind_gusts_10m&hourly=freezing_level_height');
     if (!r.ok) throw new Error('API ' + r.status);
     const d = await r.json(), m = d.minutely_15, h = d.hourly, H = {};
     h.time.forEach((t, i) => H[t.slice(0, 13)] = i);
