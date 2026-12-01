@@ -27,7 +27,10 @@ APK en `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## IA y segundo plano
 - `public/detector.js`: modelo logístico (10 predictores: CAPE, inestabilidad, lapse rate 850–500, shear, nivel 0 °C, CIN, tormenta/granizo del modelo, lluvia, ráfagas). Los pesos iniciales son de criterio experto; la app los ajusta con tus reportes ("Cayó / No cayó").
+- La alerta meteorológica confirma el mismo tramo de pronóstico en dos sondeos distintos antes de activarse, para reducir picos aislados. Es una mitigación heurística; no demuestra mayor precisión ni sustituye un aviso oficial porque el modelo no está calibrado con una base de observaciones reales de granizo.
 - APK: servicio en primer plano nativo (`android-src/`) que consulta cada N segundos con la app cerrada y suena con alarma. Aceptar permiso de notificaciones y "sin restricciones de batería".
+- El flash LED es opcional en Ajustes, pide permiso de cámara al activarlo y solo funciona si el teléfono ofrece torch; se apaga al silenciar/cerrar la alerta o después de 30 s sin interacción.
+- La detección meteorológica normal corre en la app y no depende del servidor web. El envío de alertas de prueba entre dispositivos sí requiere que Render tenga el servicio activo; no se añade un ping artificial para impedir que el hosting entre en reposo.
 
 ## Cómo obtener el APK
 1. Subir esta carpeta al repo (rama `main`): `git init && git add . && git commit -m "Granilert" && git remote add origin https://github.com/luchoooo13/Granilert.git && git push -u origin main -f`

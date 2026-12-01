@@ -4,13 +4,13 @@ const DEF = {
   useGps: 0, name: 'Buenos Aires', lat: -34.6037, lon: -58.3816,
   minutes: 10, threshold: 50, bg: true, learn: true, pollSec: 120,
   sound: 'alerta', voice: true, volume: 80, repeat: true, vibrate: true, notify: true,
-  wake: false, quiet: false, quietFrom: '23:00', quietTo: '07:00', cooldown: 30
+  wake: false, quiet: false, quietFrom: '23:00', quietTo: '07:00', cooldown: 30, flash: false
 };
 const FIX = { minutes: 15, pollSec: 60, cooldown: 20, voice: true, repeat: true, vibrate: true, notify: true, bg: true, learn: true, wake: true, quiet: false };
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('granilert') || '{}'), FIX);
 const save = () => localStorage.setItem('granilert', JSON.stringify(S));
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
-let checking = false, offline = false;
+let checking = false, offline = false, browserCamStream = null, browserCamTrack = null, strobeTimer = null, strobeBusy = false, strobeState = false;
 function setChip() {
   const c = $('chip');
   if (!monitoring) { c.textContent = 'Pausado'; c.className = 'chip'; }
@@ -28,17 +28,18 @@ let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null, id
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
+const riskConfirmation = { key: null, count: 0, lastAt: 0 };
 const saveM = () => localStorage.setItem('granilert_model', JSON.stringify(M));
 const NAT = isNative && Cap.Plugins ? Cap.Plugins.Granilert : null;
 function pushNative() {
   if (!NAT || !monitoring || !S.bg || S.lastLat == null) return;
-  NAT.start({ cfg: JSON.stringify({ lat: S.lastLat, lon: S.lastLon, minutes: S.minutes, threshold: S.threshold, pollSec: S.pollSec, sound: S.sound, voice: S.voice, volume: S.volume, vibrate: S.vibrate, quiet: S.quiet, quietFrom: S.quietFrom, quietTo: S.quietTo, cooldown: S.cooldown, w: M.w, b: M.b }) }).catch(() => {});
+  NAT.start({ cfg: JSON.stringify({ lat: S.lastLat, lon: S.lastLon, minutes: S.minutes, threshold: S.threshold, pollSec: S.pollSec, sound: S.sound, voice: S.voice, volume: S.volume, vibrate: S.vibrate, quiet: S.quiet, quietFrom: S.quietFrom, quietTo: S.quietTo, cooldown: S.cooldown, flash: !!S.flash, w: M.w, b: M.b }) }).catch(() => {});
 }
 function showModel() {}
 function learn(y) {
   if (!lastFeat) return toast('Activá la vigilancia primero para poder reportar');
   if (!S.learn) return toast('El aprendizaje está desactivado en Ajustes');
-  Detector.update(M, lastFeat, y); saveM(); showModel(); pushNative();
+  Detector.update(M, lastFeat, y); Detector.resetConfirmation(riskConfirmation); saveM(); showModel(); pushNative();
   toast('Gracias. Modelo ajustado (' + M.n + ' reporte' + (M.n === 1 ? '' : 's') + ')');
 }
 async function check() {
@@ -50,8 +51,12 @@ async function check() {
     $('lastCheck').textContent = 'Act. ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
     renderStatus(best);
     if (!alertIsTest) {
-      if (best.s >= S.threshold && best.p.t > Date.now()) triggerAlert(best, best.p.t - Date.now());
-      else if (activeKey && (best.s < S.threshold - 10 || best.p.t <= Date.now())) { if (best.p.t <= Date.now()) expiredKey = activeKey; closeAlert(); }
+      const now = Date.now();
+      if (activeKey) {
+        if (best.s < S.threshold - 10 || best.p.t <= now) { if (best.p.t <= now) expiredKey = activeKey; Detector.resetConfirmation(riskConfirmation); closeAlert(); }
+      } else if (Detector.confirmAlert(riskConfirmation, best.s, S.threshold, best.p.t, now, S.pollSec)) {
+        triggerAlert(best, best.p.t - now);
+      }
     }
     pushNative(); offline = false; setChip();
   } catch (e) {
@@ -102,6 +107,7 @@ function triggerAlert(best, etaMs, force, isTest) {
   $('alert').classList.remove('hidden');
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
   updateEta(best.p.t);
+  startStrobe();
   armIdleMute();
   if (!inQuiet() && (force || !(NAT && S.bg))) { startSound(); if (S.vibrate && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round(etaMs / 60000)) + ' min!', $('alWhy').textContent);
@@ -119,8 +125,46 @@ function updateEta(t) {
   };
   tick(); if (t > Date.now()) etaTimer = setInterval(tick, 1000);
 }
+async function requestBrowserFlashPermission() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador no permite usar el flash de cámara');
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+  const track = stream.getVideoTracks()[0], caps = track && track.getCapabilities ? track.getCapabilities() : {};
+  stream.getTracks().forEach(t => t.stop());
+  if (!caps.torch) throw new Error('La cámara de este dispositivo no ofrece control de flash');
+}
+async function getBrowserTorchTrack() {
+  if (!browserCamTrack || browserCamTrack.readyState !== 'live') {
+    browserCamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+    browserCamTrack = browserCamStream.getVideoTracks()[0];
+    const caps = browserCamTrack && browserCamTrack.getCapabilities ? browserCamTrack.getCapabilities() : {};
+    if (!caps.torch) { stopStrobe(); throw new Error('El dispositivo no ofrece flash de cámara'); }
+  }
+  return browserCamTrack;
+}
+async function browserTorch(on) {
+  const track = await getBrowserTorchTrack();
+  await track.applyConstraints({ advanced: [{ torch: !!on }] });
+}
+function stopStrobe() {
+  clearInterval(strobeTimer); strobeTimer = null; strobeBusy = false; strobeState = false;
+  if (browserCamTrack) { try { browserCamTrack.applyConstraints({ advanced: [{ torch: false }] }); } catch (e) {} }
+  if (browserCamStream) browserCamStream.getTracks().forEach(t => t.stop());
+  browserCamStream = null; browserCamTrack = null;
+}
+function startStrobe() {
+  stopStrobe();
+  if (!S.flash) return;
+  if (NAT) return; // Android HailService owns the LED while its alarm rings.
+  strobeTimer = setInterval(async () => {
+    if (strobeBusy) return;
+    strobeBusy = true;
+    try { strobeState = !strobeState; await browserTorch(strobeState); }
+    catch (e) { stopStrobe(); toast(e.message || 'No se pudo activar el flash de cámara'); }
+    finally { strobeBusy = false; }
+  }, 500);
+}
 function silenceAlert() {
-  muted = true; stopSound(); if (NAT) NAT.mute(); if (navigator.vibrate) navigator.vibrate(0);
+  muted = true; stopSound(); stopStrobe(); if (NAT) NAT.mute(); if (navigator.vibrate) navigator.vibrate(0);
 }
 function armIdleMute() {
   clearTimeout(idleMuteTimer);
@@ -129,9 +173,9 @@ function armIdleMute() {
 }
 function closeAlert() {
   $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
-  activeKey = null; alertIsTest = false; if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
+  activeKey = null; alertIsTest = false; stopStrobe(); if (navigator.vibrate) navigator.vibrate(0); if (NAT) NAT.mute();
 }
-$('alClose').onclick = closeAlert;
+$('alClose').onclick = () => { dismissedUntil = Date.now() + S.cooldown * 60000; closeAlert(); };
 ['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => {
   if (!$('alert').classList.contains('hidden') && !muted) armIdleMute();
 }, { passive: true }));
@@ -256,21 +300,32 @@ const bind = (id, key, fmt) => {
   const apply = () => { if (v) v.textContent = fmt ? fmt(el.value) : el.value; if (el.type === 'range') el.style.setProperty('--v', (el.value - el.min) / (el.max - el.min) * 100 + '%'); };
   if (el.type === 'checkbox') el.checked = !!S[key]; else el.value = S[key];
   apply();
-  el.oninput = el.onchange = () => {
+  const changed = () => {
     S[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' || el.type === 'number' ? +el.value : el.value;
     apply(); save(); onChange(key);
   };
+  if (el.type === 'checkbox') el.onchange = changed;
+  else el.oninput = el.onchange = changed;
 };
 function onChange(key) {
+  if (['useGps', 'lat', 'lon', 'minutes', 'threshold'].includes(key)) Detector.resetConfirmation(riskConfirmation);
   if (key === 'pollSec' && monitoring) { clearInterval(timer); timer = setInterval(check, S.pollSec * 1000); }
   if (key === 'wake') setWake();
+  if (key === 'flash') {
+    if (!S.flash) { stopStrobe(); if (NAT && NAT.flashOff) NAT.flashOff().catch(() => {}); pushNative(); }
+    else if (NAT && NAT.requestFlashPermission) {
+      NAT.requestFlashPermission().then(() => NAT.checkFlash()).then(r => { if (!r || !r.available) throw new Error('Este dispositivo no tiene flash LED disponible'); pushNative(); toast('Flash de cámara habilitado para las alertas'); }).catch(e => { S.flash = false; save(); $('flash').checked = false; toast(e.message || 'No se concedió el permiso de cámara'); });
+    } else {
+      requestBrowserFlashPermission().then(() => toast('Flash disponible para las alertas')).catch(e => { S.flash = false; save(); $('flash').checked = false; toast(e.message); });
+    }
+  }
   if (['useGps', 'lat', 'lon', 'name'].includes(key)) { lastCoords = null; showLoc(); if (monitoring) check(); }
   if (key === 'quiet') $('quietRow').style.display = S.quiet ? '' : 'none';
   if (key === 'minutes' || key === 'threshold') { if (monitoring) check(); }
 }
 function showLoc() { $('locName').textContent = +S.useGps ? 'Mi ubicación' : S.name; $('manualLoc').style.display = +S.useGps ? 'none' : ''; }
 function initSettings() {
-  bind('sound', 'sound'); bind('volume', 'volume');
+  bind('sound', 'sound'); bind('volume', 'volume'); bind('flash', 'flash');
   $('useGps').checked = !!+S.useGps;
   $('useGps').onchange = () => { S.useGps = $('useGps').checked ? 1 : 0; save(); onChange('useGps'); };
   const sens = () => document.querySelectorAll('#sens button').forEach(b => b.classList.toggle('on', +b.dataset.th === +S.threshold));

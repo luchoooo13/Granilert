@@ -12,6 +12,18 @@
       p.code >= 95 ? 1 : 0, p.code === 96 || p.code === 99 ? 1 : 0, K(N(p.precip, 0) / 3, 0, 3), K((N(p.gust, 0) - 8) / 8, 0, 3)];
   }
   const predict = (M, x) => 1 / (1 + Math.exp(-(M.b + x.reduce((s, v, i) => s + v * M.w[i], 0))));
+  // Exige dos evaluaciones independientes del mismo slot de 15 min antes de alertar.
+  // No modifica el score; solo evita disparos por un pico aislado del pronóstico.
+  function confirmAlert(state, score, threshold, eventAt, now, pollSec) {
+    if (score < threshold || !eventAt || eventAt <= now) { state.key = null; state.count = 0; state.lastAt = 0; return false; }
+    const key = Math.floor(eventAt / 900000), elapsed = now - (state.lastAt || 0);
+    const minGap = Math.max(30000, pollSec * 1000 * .75), maxGap = Math.max(180000, pollSec * 1000 * 3);
+    if (state.key !== key || !state.lastAt || elapsed > maxGap) { state.key = key; state.count = 1; state.lastAt = now; return false; }
+    if (elapsed < minGap) return false;
+    state.count++; state.lastAt = now;
+    return state.count >= 2;
+  }
+  function resetConfirmation(state) { state.key = null; state.count = 0; state.lastAt = 0; }
   function update(M, x, y, lr = .08, lam = .02) {
     const g = predict(M, x) - y;
     for (let i = 0; i < x.length; i++) M.w[i] -= lr * (g * x[i] + lam * (M.w[i] - PRIOR.w[i]));
@@ -47,5 +59,5 @@
     const best = win.reduce((a, b) => (!a || b.s > a.s ? b : a), null) || { s: 0, why: [], p: { t: now }, x: list[0] ? list[0].x : null };
     return { list, best };
   }
-  return { prior, feat, predict, update, fetchPoints, analyze };
+  return { prior, feat, predict, update, fetchPoints, analyze, confirmAlert, resetConfirmation };
 });

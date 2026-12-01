@@ -1,7 +1,10 @@
 package com.granilert.app;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -9,9 +12,12 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
-@CapacitorPlugin(name = "Granilert")
+@CapacitorPlugin(name = "Granilert", permissions = { @Permission(alias = "camera", strings = { Manifest.permission.CAMERA }) })
 public class GranilertPlugin extends Plugin {
     private Intent svc(String action) {
         return new Intent(getContext(), HailService.class).setAction(action);
@@ -34,6 +40,34 @@ public class GranilertPlugin extends Plugin {
     @PluginMethod
     public void mute(PluginCall call) {
         getContext().startService(svc("MUTE"));
+        call.resolve();
+    }
+    @PluginMethod
+    public void requestFlashPermission(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) { call.resolve(); return; }
+        requestPermissionForAlias("camera", call, "flashPermissionCallback");
+    }
+    @PermissionCallback
+    private void flashPermissionCallback(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) call.resolve();
+        else call.reject("Se necesita permiso de cámara para usar el flash LED");
+    }
+    @PluginMethod
+    public void checkFlash(PluginCall call) {
+        JSObject result = new JSObject();
+        boolean available = false;
+        try {
+            CameraManager manager = (CameraManager) getContext().getSystemService(Context.CAMERA_SERVICE);
+            for (String id : manager.getCameraIdList()) {
+                Boolean hasFlash = manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                if (Boolean.TRUE.equals(hasFlash)) { available = true; break; }
+            }
+            result.put("available", available); call.resolve(result);
+        } catch (Exception e) { call.reject("No se pudo consultar el flash de cámara", e); }
+    }
+    @PluginMethod
+    public void flashOff(PluginCall call) {
+        getContext().startService(svc("FLASH_OFF"));
         call.resolve();
     }
     @PluginMethod

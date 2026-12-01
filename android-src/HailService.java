@@ -10,6 +10,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -47,8 +49,16 @@ public class HailService extends Service {
     final Handler main = new Handler(Looper.getMainLooper());
     final Runnable cycleR = new Runnable() { public void run() { cycle(); } };
     long cooldownUntil = 0;
+    CameraManager cameraManager;
+    String torchCameraId;
+    boolean torchOn = false;
     static final String TEST_SERVER = "https://granilert.onrender.com";
     final Runnable idleMuteR = new Runnable() { public void run() { stopAlarm(); } };
+    final Runnable torchR = new Runnable() { public void run() {
+        if (!ringing || curCfg == null || !curCfg.optBoolean("flash", false)) { stopTorch(); return; }
+        setTorch(!torchOn);
+        if (torchCameraId != null && ringing && curCfg != null && curCfg.optBoolean("flash", false)) main.postDelayed(this, 500L);
+    } };
     final Runnable testPollR = new Runnable() { public void run() {
         new Thread(new Runnable() { public void run() {
             try { checkRemoteTests(new JSONObject(getSharedPreferences("g", 0).getString("cfg", "{}"))); } catch (Exception e) { }
@@ -62,13 +72,18 @@ public class HailService extends Service {
     public int onStartCommand(Intent in, int flags, int startId) {
         String a = in == null || in.getAction() == null ? "TICK" : in.getAction();
         SharedPreferences sp = getSharedPreferences("g", 0);
-        if (in != null && in.getStringExtra("cfg") != null) sp.edit().putString("cfg", in.getStringExtra("cfg")).apply();
+        if (in != null && in.getStringExtra("cfg") != null) {
+            String nextCfg = in.getStringExtra("cfg"), oldCfg = sp.getString("cfg", "{}");
+            try { if (!riskSignature(new JSONObject(oldCfg)).equals(riskSignature(new JSONObject(nextCfg)))) resetRisk(); } catch (Exception e) { resetRisk(); }
+            sp.edit().putString("cfg", nextCfg).apply();
+        }
         if ("STOP".equals(a)) {
             stopAlarm(); main.removeCallbacks(testPollR); cancelTick(); stopForeground(true); stopSelf();
             return START_NOT_STICKY;
         }
         if ("MUTE".equals(a)) { stopAlarm(); return START_STICKY; }
         if ("TOUCH".equals(a)) { if (ringing) armIdleMute(); return START_STICKY; }
+        if ("FLASH_OFF".equals(a)) { stopTorch(); return START_STICKY; }
         startFg();
         main.removeCallbacks(testPollR); main.postDelayed(testPollR, 3000L);
         new Thread(new Runnable() { public void run() { check(); } }).start();
@@ -129,13 +144,16 @@ public class HailService extends Service {
         try {
             JSONObject c = new JSONObject(getSharedPreferences("g", 0).getString("cfg", "{}"));
             poll = c.optInt("pollSec", 120);
+            cooldownUntil = Math.max(cooldownUntil, getSharedPreferences("g", 0).getLong("cooldownUntil", 0L));
             checkRemoteTests(c);
             double[] r = analyze(c);
             long now = System.currentTimeMillis();
-            if (r[0] >= c.optInt("threshold", 50) && now > cooldownUntil && !quiet(c)) {
+            if (r[0] >= c.optInt("threshold", 50) && now > cooldownUntil && !quiet(c)
+                && confirmRisk(c, (long) r[2], now)) {
                 cooldownUntil = now + c.optInt("cooldown", 30) * 60000L;
+                getSharedPreferences("g", 0).edit().putLong("cooldownUntil", cooldownUntil).apply();
                 alert(c, (int) r[0], (int) Math.max(1, Math.round(r[1] / 60000.0)));
-            }
+            } else if (r[0] < c.optInt("threshold", 50)) resetRisk();
         } catch (Exception e) {
         } finally {
             scheduleTick(poll);
@@ -143,6 +161,25 @@ public class HailService extends Service {
         }
     }
 
+    String riskSignature(JSONObject c) {
+        return c.optString("lat", "") + "|" + c.optString("lon", "") + "|" + c.optInt("threshold", 50) + "|" + c.optInt("minutes", 10) + "|" + c.optString("b", "") + "|" + c.optString("w", "");
+    }
+    synchronized boolean confirmRisk(JSONObject c, long eventAt, long now) {
+        SharedPreferences sp = getSharedPreferences("g", 0);
+        long slot = eventAt / 900000L, lastSlot = sp.getLong("riskSlot", -1L), lastAt = sp.getLong("riskAt", 0L);
+        int count = sp.getInt("riskCount", 0); long elapsed = now - lastAt;
+        long minGap = Math.max(30000L, c.optInt("pollSec", 60) * 750L);
+        long maxGap = Math.max(180000L, c.optInt("pollSec", 60) * 3000L);
+        if (eventAt <= now || lastSlot != slot || lastAt == 0L || elapsed > maxGap) {
+            sp.edit().putLong("riskSlot", slot).putLong("riskAt", now).putInt("riskCount", 1).apply();
+            return false;
+        }
+        if (elapsed < minGap) return false;
+        count++;
+        sp.edit().putLong("riskAt", now).putInt("riskCount", count).apply();
+        return count >= 2;
+    }
+    void resetRisk() { getSharedPreferences("g", 0).edit().putLong("riskSlot", -1L).putLong("riskAt", 0L).putInt("riskCount", 0).apply(); }
     synchronized void checkRemoteTests(JSONObject c) {
         try {
             SharedPreferences sp = getSharedPreferences("g", 0);
@@ -234,7 +271,7 @@ public class HailService extends Service {
         SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
         f.setTimeZone(TimeZone.getTimeZone("UTC"));
         long now = System.currentTimeMillis(), win = c.optInt("minutes", 10) * 60000L;
-        double best = 0; long eta = 0; int seen = 0;
+        double best = 0; long eta = 0, bestAt = 0; int seen = 0;
         for (int i = 0; i < mt.length() && seen < 4; i++) {
             String ts = mt.getString(i);
             long t = f.parse(ts).getTime();
@@ -254,9 +291,9 @@ public class HailService extends Service {
             double z = b;
             for (int k = 0; k < x.length && k < w.length; k++) z += x[k] * w[k];
             double pr = Math.round(100.0 / (1.0 + Math.exp(-z)));
-            if (pr > best) { best = pr; eta = Math.max(0, t - now); }
+            if (pr > best) { best = pr; eta = Math.max(0, t - now); bestAt = t; }
         }
-        return new double[] { best, eta };
+        return new double[] { best, eta, bestAt };
     }
 
     // ---------- Alerta ----------
@@ -275,6 +312,7 @@ public class HailService extends Service {
     void playAlarm(JSONObject c, int min) {
         stopAlarm();
         ringing = true; curCfg = c; curMin = min;
+        if (c.optBoolean("flash", false)) startTorchStrobe();
         if (c.optBoolean("voice", true)) {
             tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
                 public void onInit(int st) {
@@ -336,6 +374,7 @@ public class HailService extends Service {
         ringing = false;
         main.removeCallbacks(idleMuteR);
         main.removeCallbacks(cycleR);
+        stopTorch();
         try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception e) { }
         mp = null;
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) { }

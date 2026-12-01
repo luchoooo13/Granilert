@@ -60,7 +60,7 @@
       <button type="button" data-th="50">Normal</button>
       <button type="button" data-th="70">Estricta</button>
     </div>
-    <small class="hint">Alta avisa antes pero con más falsas alarmas.</small>
+    <small class="hint">Alta avisa antes pero con más falsas alarmas. Para activar una alerta, el mismo tramo de pronóstico debe superar el umbral en dos sondeos; esto reduce picos aislados y puede añadir un intervalo de demora.</small>
   </section>
 
   <section class="group">
@@ -76,6 +76,8 @@
     <label>Volumen: <b id="volumeV"></b>%
       <input id="volume" type="range" min="10" max="100" step="5">
     </label>
+    <label class="chk"><span>Flash de cámara durante alertas (opcional)</span><input id="flash" type="checkbox"></label>
+    <small class="hint">Puede causar molestias a personas fotosensibles. Requiere permiso de cámara y un dispositivo compatible.</small>
     <div class="two">
       <button id="btnReport" class="ghost" type="button">🧊 Cayó granizo</button>
     </div>
