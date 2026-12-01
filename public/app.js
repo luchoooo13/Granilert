@@ -102,9 +102,9 @@ function inQuiet() {
   const a = +f[0] * 60 + +f[1], b = +t[0] * 60 + +t[1];
   return a <= b ? m >= a && m < b : m >= a || m < b;
 }
-function triggerAlert(best, etaMs, force, isTest) {
+function triggerAlert(best, etaMs, force, isTest, fromNotification) {
   const key = String(best.p.t);
-  if (!force && (Date.now() < dismissedUntil || activeKey || key === expiredKey || best.p.t <= Date.now())) {
+  if (!force && !fromNotification && (Date.now() < dismissedUntil || activeKey || key === expiredKey || best.p.t <= Date.now())) {
     if (activeKey) updateEta(etaTarget);
     return;
   }
@@ -315,7 +315,7 @@ async function pendingAlert() {
   if (!NAT || !NAT.pendingAlert) return;
   try {
     const r = await NAT.pendingAlert();
-    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, s: Number(r.pct) || 0, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test); }
+    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, s: Number(r.pct) || 0, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test, true); }
   } catch (e) {}
 }
 window.addEventListener('granilert-alert', pendingAlert);

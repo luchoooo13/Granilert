@@ -94,11 +94,16 @@ public class MainActivity extends BridgeActivity {
     private void notifyWeb() {
         try {
             final WebView wv = getBridge().getWebView();
-            wv.post(new Runnable() {
+            Runnable dispatch = new Runnable() {
                 public void run() {
-                    wv.evaluateJavascript("window.dispatchEvent(new Event('granilert-alert'))", null);
+                    try { wv.evaluateJavascript("window.dispatchEvent(new Event('granilert-alert'))", null); } catch (Exception e) { }
                 }
-            });
+            };
+            // El WebView puede estar retomando o terminando de registrar sus listeners.
+            // Repetir el aviso no duplica la alerta: pendingAlert consume los datos una sola vez.
+            wv.post(dispatch);
+            wv.postDelayed(dispatch, 300);
+            wv.postDelayed(dispatch, 900);
         } catch (Exception e) { }
     }
 }
