@@ -1,0 +1,20 @@
+{
+  "name": "granilert",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Alerta de granizo en tiempo real (web + APK)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/geolocation": "^6.0.1",
+    "@capacitor/local-notifications": "^6.1.0"
+  }
+}

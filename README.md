@@ -28,3 +28,9 @@ APK en `android/app/build/outputs/apk/debug/app-debug.apk`.
 ## IA y segundo plano
 - `public/detector.js`: modelo logístico (10 predictores: CAPE, inestabilidad, lapse rate 850–500, shear, nivel 0 °C, CIN, tormenta/granizo del modelo, lluvia, ráfagas). Los pesos iniciales son de criterio experto; la app los ajusta con tus reportes ("Cayó / No cayó").
 - APK: servicio en primer plano nativo (`android-src/`) que consulta cada N segundos con la app cerrada y suena con alarma. Aceptar permiso de notificaciones y "sin restricciones de batería".
+
+## Cómo obtener el APK
+1. Subir esta carpeta al repo (rama `main`): `git init && git add . && git commit -m "Granilert" && git remote add origin https://github.com/luchoooo13/Granilert.git && git push -u origin main -f`
+2. GitHub → pestaña **Actions** → "Build APK" (tarda ~5 min).
+3. Al terminar, el APK queda en **Releases** (`Granilert APK N` → `app-debug.apk`), descargable directo desde el celular. También en el artifact `Granilert-apk` (viene dentro de un .zip).
+4. Instalar permitiendo "orígenes desconocidos".
