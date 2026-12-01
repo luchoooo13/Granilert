@@ -62,11 +62,12 @@ input[type=checkbox]:checked{background:var(--ok)}input[type=checkbox]:checked::
 .tag{padding:clamp(5px,.9dvh,8px) clamp(12px,3vw,18px);border-radius:99px;background:rgba(0,0,0,.35);letter-spacing:clamp(2px,.8vw,4px);font-weight:800;font-size:clamp(11px,1.7dvh,14px)}
 .alertIcon{font-size:clamp(44px,11dvh,96px);line-height:1;animation:shake .5s infinite}
 @keyframes shake{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
-.eta{font-size:clamp(56px,min(24vw,17dvh),132px);font-weight:900;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 6px 30px rgba(0,0,0,.5)}
+.eta{font-size:clamp(42px,min(15vw,11dvh),88px);font-weight:900;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;text-shadow:0 6px 30px rgba(0,0,0,.5)}
 #alWhy{font-size:clamp(14px,2.3dvh,19px);line-height:1.35;opacity:.95;overflow-wrap:anywhere}
 .tip{font-size:clamp(13px,2.1dvh,17px);line-height:1.35;font-weight:600;opacity:.92;overflow-wrap:anywhere}
 .alertClose{position:fixed;z-index:102;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));display:flex;align-items:center;gap:7px;padding:10px 14px;border:1px solid rgba(255,255,255,.55);border-radius:999px;background:rgba(0,0,0,.42);color:#fff;font-weight:800;font-size:15px;box-shadow:0 4px 20px rgba(0,0,0,.25)}
 .alertClose:first-letter{font-size:23px;line-height:16px}
+.alertClose:disabled{opacity:.45;cursor:not-allowed}
 /* Horizontal / pantalla baja: dos columnas para que entre todo sin scroll */
 @media (orientation:landscape) and (max-height:520px){
   .alertBox{display:grid;grid-template-columns:1fr 1.1fr;grid-template-areas:"t t" "i w" "e p";align-items:center;column-gap:clamp(16px,4vw,40px);max-width:min(900px,100%)}
