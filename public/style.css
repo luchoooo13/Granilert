@@ -57,22 +57,31 @@ input[type=checkbox]:checked{background:var(--ok)}input[type=checkbox]:checked::
 .hidden{display:none!important}
 
 #alert{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;overflow-x:hidden;overflow-y:auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:radial-gradient(circle at 50% 38%,#d4001a,#6d000e 55%,#1a0004);animation:flash .7s ease-in-out infinite alternate}
-.alertBox{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(6px,1.7dvh,16px);width:100%;max-width:min(560px,100%);margin:auto;text-align:center;color:#fff}
+.alertBox{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(7px,1.5dvh,15px);width:100%;max-width:min(560px,100%);margin:auto;text-align:center;color:#fff}
 .alertBox>*{margin:0;max-width:100%}
 .tag{padding:clamp(5px,.9dvh,8px) clamp(12px,3vw,18px);border-radius:99px;background:rgba(0,0,0,.35);letter-spacing:clamp(2px,.8vw,4px);font-weight:800;font-size:clamp(11px,1.7dvh,14px)}
 .alertIcon{font-size:clamp(44px,11dvh,96px);line-height:1;animation:shake .5s infinite}
 @keyframes shake{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
-.eta{font-size:clamp(42px,min(15vw,11dvh),88px);font-weight:900;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;text-shadow:0 6px 30px rgba(0,0,0,.5)}
-#alWhy{font-size:clamp(14px,2.3dvh,19px);line-height:1.35;opacity:.95;overflow-wrap:anywhere}
-.tip{font-size:clamp(13px,2.1dvh,17px);line-height:1.35;font-weight:600;opacity:.92;overflow-wrap:anywhere}
+.etaWrap{display:flex;flex-direction:column;align-items:center;gap:4px}
+.eta{font-size:clamp(48px,min(17vw,12dvh),94px);font-weight:900;line-height:.95;white-space:nowrap;font-variant-numeric:tabular-nums;text-shadow:0 6px 30px rgba(0,0,0,.5)}
+.etaCaption{font-size:clamp(11px,1.7dvh,14px);font-weight:800;letter-spacing:1.5px;text-transform:uppercase;opacity:.72}
+.alertWhy{font-size:clamp(14px,2.3dvh,19px);line-height:1.35;opacity:.95;overflow-wrap:anywhere}
+.alertMeta{display:grid;grid-template-columns:repeat(3,1fr);width:100%;border:1px solid rgba(255,255,255,.2);border-radius:18px;background:rgba(0,0,0,.2);overflow:hidden}
+.alertStat{display:flex;flex-direction:column;gap:3px;padding:10px 7px;min-width:0}
+.alertStat+ .alertStat{border-left:1px solid rgba(255,255,255,.15)}
+.alertStat b{font-size:clamp(14px,2.4dvh,20px);line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alertStat span{font-size:clamp(10px,1.5dvh,12px);line-height:1.15;opacity:.68}
+.actionPanel{width:100%;padding:12px 15px;border-radius:18px;background:rgba(0,0,0,.28);text-align:left;box-shadow:inset 0 1px rgba(255,255,255,.1)}
+.actionPanel strong{display:block;margin-bottom:5px;font-size:clamp(13px,2dvh,16px);letter-spacing:.2px}
+.actionPanel ul{display:grid;gap:3px;margin:0;padding-left:18px;font-size:clamp(12px,1.9dvh,15px);line-height:1.3;opacity:.92}
 .alertClose{position:fixed;z-index:102;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));display:flex;align-items:center;gap:7px;padding:10px 14px;border:1px solid rgba(255,255,255,.55);border-radius:999px;background:rgba(0,0,0,.42);color:#fff;font-weight:800;font-size:15px;box-shadow:0 4px 20px rgba(0,0,0,.25)}
 .alertClose:first-letter{font-size:23px;line-height:16px}
 /* Horizontal / pantalla baja: dos columnas para que entre todo sin scroll */
 @media (orientation:landscape) and (max-height:520px){
-  .alertBox{display:grid;grid-template-columns:1fr 1.1fr;grid-template-areas:"t t" "i w" "e p";align-items:center;column-gap:clamp(16px,4vw,40px);max-width:min(900px,100%)}
+  .alertBox{display:grid;grid-template-columns:1fr 1.2fr;grid-template-areas:"t t" "i e" "w w" "m a";align-items:center;column-gap:clamp(16px,4vw,40px);max-width:min(900px,100%)}
   .tag{grid-area:t;justify-self:center}.alertIcon{grid-area:i;font-size:clamp(34px,16dvh,72px)}
-  .eta{grid-area:e;font-size:clamp(48px,min(18vw,34dvh),120px)}
-  #alWhy{grid-area:w}.tip{grid-area:p}
+  .etaWrap{grid-area:e}.eta{font-size:clamp(48px,min(18vw,34dvh),120px)}
+  #alWhy{grid-area:w}.alertMeta{grid-area:m}.actionPanel{grid-area:a}
 }
 a.ghost{display:block;text-align:center;text-decoration:none;color:inherit;margin-top:10px}
 @keyframes flash{from{filter:brightness(1)}to{filter:brightness(.4)}}

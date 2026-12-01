@@ -111,6 +111,11 @@ function triggerAlert(best, etaMs, force, isTest) {
   activeKey = key; alertIsTest = !!isTest; alertMaxVolume = !!isTest || etaMs <= 5 * 60 * 1000; muted = false; etaTarget = best.p.t;
   $('alert').classList.remove('hidden');
   $('alert').classList.toggle('is-test', !!isTest);
+  $('alTag').textContent = isTest ? 'SIMULACRO' : 'ALERTA DE GRANIZO';
+  const score = Number(best.s);
+  $('alRisk').textContent = Number.isFinite(score) && score > 0 ? score + '%' : '—';
+  $('alTime').textContent = new Date(best.p.t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  $('alPlace').textContent = S.name || 'Tu ubicación';
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
   updateEta(best.p.t);
   startStrobe();
@@ -310,7 +315,7 @@ async function pendingAlert() {
   if (!NAT || !NAT.pendingAlert) return;
   try {
     const r = await NAT.pendingAlert();
-    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test); }
+    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, s: Number(r.pct) || 0, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test); }
   } catch (e) {}
 }
 window.addEventListener('granilert-alert', pendingAlert);

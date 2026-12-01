@@ -93,11 +93,22 @@
   <button id="alClose" class="alertClose" type="button" aria-label="Cerrar alerta">× <span>Cerrar</span></button>
   <div class="waves"><i></i><i></i><i></i></div>
   <div class="alertBox">
-    <div class="tag">ALERTA DE GRANIZO</div>
-    <div class="alertIcon">🧊</div>
-    <div id="alEta" class="eta">--</div>
-    <p id="alWhy"></p>
-    <p class="tip">Buscá refugio bajo techo, alejate de ventanas y guardá el auto.</p>
+    <div id="alTag" class="tag">ALERTA DE GRANIZO</div>
+    <div class="alertIcon" aria-hidden="true">🧊</div>
+    <div class="etaWrap">
+      <div id="alEta" class="eta">--</div>
+      <div class="etaCaption">tiempo estimado</div>
+    </div>
+    <p id="alWhy" class="alertWhy"></p>
+    <div class="alertMeta" aria-label="Datos rápidos de la alerta">
+      <div class="alertStat"><b id="alRisk">—</b><span>índice de riesgo</span></div>
+      <div class="alertStat"><b id="alTime">—</b><span>hora estimada</span></div>
+      <div class="alertStat"><b id="alPlace">—</b><span>ubicación</span></div>
+    </div>
+    <div class="actionPanel">
+      <strong>Qué hacer ahora</strong>
+      <ul><li>Entrá bajo techo y alejate de ventanas.</li><li>Si podés, protegé el auto y objetos del exterior.</li></ul>
+    </div>
   </div>
 </div>
 
