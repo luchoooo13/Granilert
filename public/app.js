@@ -202,7 +202,7 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   }, 250);
   startStrobe();
   armIdleMute();
-  if (!silent && !inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound);
+  if (!silent && !inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo iniciar el sonido de alerta', e));
   if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round((targetAt - Date.now()) / 60000)) + ' min!', $('alWhy').textContent);
 }
@@ -414,7 +414,11 @@ async function pendingAlert() {
   if (!NAT || !NAT.pendingAlert) return;
   try {
     const r = await NAT.pendingAlert();
-    if (r && r.eta) { etaTarget = r.eta; triggerAlert({ p: { t: r.eta }, s: Number(r.pct) || 0, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test, true, false, r.critical !== undefined ? !!r.critical : !!r.test); }
+    if (r && r.eta) {
+      const critical = r.critical !== undefined ? !!r.critical : !!r.test;
+      etaTarget = r.eta;
+      triggerAlert({ p: { t: r.eta }, s: Number(r.pct) || 0, why: [r.test ? 'Prueba remota de alerta' : 'Riesgo ' + (r.pct || '') + '% en tu zona'] }, Math.max(0, r.eta - Date.now()), false, !!r.test, true, !critical, critical);
+    }
   } catch (e) {}
 }
 window.addEventListener('granilert-alert', pendingAlert);

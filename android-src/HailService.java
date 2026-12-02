@@ -161,8 +161,13 @@ public class HailService extends Service {
         Notification n = builder(CH_WATCH).setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("Granilert vigilando").setContentText("Buscando granizo en tu zona")
             .setContentIntent(openApp()).setOngoing(true).build();
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        else startForeground(1, n);
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                return;
+            } catch (NoSuchMethodError ignored) { }
+        }
+        startForeground(1, n);
     }
 
     void scheduleTick(int sec) {

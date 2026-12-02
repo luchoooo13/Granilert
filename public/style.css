@@ -232,3 +232,4 @@ input[type=search]:focus,select:focus{border-color:var(--primary);box-shadow:0 0
 .countdownRing{box-shadow:0 0 0 1px rgba(255,255,255,.15),0 14px 34px rgba(0,0,0,.3)}
 .alertWhy{max-width:480px;padding:0 10px;font-weight:700}
 .alertMeta{box-shadow:0 10px 26px rgba(0,0,0,.18)}
+.countdownRing .eta{box-sizing:border-box;width:calc(100% - 28px);max-width:100%;font-size:clamp(44px,min(15vw,10dvh),84px);letter-spacing:-2px;text-align:center;overflow:hidden;text-overflow:clip}
