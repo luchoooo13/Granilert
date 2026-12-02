@@ -108,7 +108,26 @@ function setNativeAlertBrightness(on) {
   if (!NAT || !NAT.setAlertBrightness) return;
   try { const p = NAT.setAlertBrightness({ enabled: !!on }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
-let alertMap = null, alertZone = null, alertPoint = null, alertRadar = null, alertMapToken = 0;
+let alertMap = null, alertZone = null, alertPoint = null, alertRadar = null, alertModelLayers = [], alertMapToken = 0;
+async function renderModelOverlay(lat, lon, token) {
+  if (!alertMap || token !== alertMapToken) return;
+  alertModelLayers.forEach(layer => alertMap.removeLayer(layer)); alertModelLayers = [];
+  const step = .14, coords = [];
+  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) coords.push([lat + y * step, lon + x * step]);
+  try {
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + coords.map(c => c[0].toFixed(3)).join(',') + '&longitude=' + coords.map(c => c[1].toFixed(3)).join(',') + '&current=precipitation,weather_code&timezone=GMT';
+    const response = await fetch(url, { cache: 'no-store' }), data = await response.json(), rows = Array.isArray(data) ? data : [data];
+    if (token !== alertMapToken) return;
+    rows.forEach((row, i) => {
+      const current = row.current || {}, rain = Number(current.precipitation) || 0, code = Number(current.weather_code) || 0;
+      if (rain < .05 && code < 95) return;
+      const color = code >= 95 ? '#ef233c' : rain >= 2 ? '#ff8c00' : rain >= .5 ? '#ffd166' : '#5bc0eb';
+      const layer = L.circle(coords[i], { radius: 9000, color, fillColor: color, fillOpacity: .28, weight: 1.5 }).addTo(alertMap)
+        .bindPopup('<b>Modelo Open-Meteo</b><br>Precipitación estimada: ' + rain.toFixed(1) + ' mm<br>Código meteorológico: ' + code);
+      alertModelLayers.push(layer);
+    });
+  } catch (e) { /* El mapa base sigue funcionando sin la capa de modelo. */ }
+}
 async function renderAlertMap(lat, lon, hasCoords) {
   const token = ++alertMapToken, box = $('alMap'), fallback = $('mapFallback');
   if (!window.L) { box.classList.add('hidden'); fallback.textContent = 'El mapa no está disponible sin conexión.'; fallback.classList.remove('hidden'); return; }
@@ -120,9 +139,11 @@ async function renderAlertMap(lat, lon, hasCoords) {
   if (alertZone) alertMap.removeLayer(alertZone);
   if (alertPoint) alertMap.removeLayer(alertPoint);
   if (alertRadar) { alertMap.removeLayer(alertRadar); alertRadar = null; }
+  alertModelLayers.forEach(layer => alertMap.removeLayer(layer)); alertModelLayers = [];
   alertZone = L.circle([lat, lon], { radius: 25000, color: '#ff4152', weight: 2, fillColor: '#ff4152', fillOpacity: .1 }).addTo(alertMap);
   alertPoint = L.circleMarker([lat, lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#ed1c2e', fillOpacity: 1 }).addTo(alertMap).bindPopup(hasCoords ? 'Tu ubicación GPS · zona analizada' : 'Ubicación configurada · zona analizada');
   alertMap.invalidateSize();
+  renderModelOverlay(lat, lon, token);
   try {
     const r = await fetch('https://api.rainviewer.com/public/weather-maps.json', { cache: 'no-store' });
     const data = await r.json(), frames = data && data.radar && data.radar.past;
@@ -144,7 +165,7 @@ function updateAlertDetails(best) {
   }
   renderAlertMap(mapLat, mapLon, hasCoords);
   $('mapLink').href = 'https://www.openstreetmap.org/?mlat=' + encodeURIComponent(mapLat) + '&mlon=' + encodeURIComponent(mapLon) + '#map=13/' + encodeURIComponent(mapLat) + '/' + encodeURIComponent(mapLon);
-  $('mapCaption').textContent = hasCoords ? 'Punto rojo: tu ubicación GPS. El radar muestra precipitación detectada alrededor; no es una coordenada exacta de granizo.' : 'Punto rojo: ubicación configurada. El radar muestra precipitación detectada alrededor; no es una coordenada exacta de granizo.';
+  $('mapCaption').textContent = hasCoords ? 'Punto rojo: tu ubicación GPS. Radar RainViewer cuando hay cobertura; círculos del modelo Open-Meteo cuando no la hay. No es una coordenada exacta de granizo.' : 'Punto rojo: ubicación configurada. Radar RainViewer cuando hay cobertura; círculos del modelo Open-Meteo cuando no la hay. No es una coordenada exacta de granizo.';
   $('mapLink').classList.remove('hidden');
 }
 function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, criticalOverride) {
