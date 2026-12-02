@@ -148,12 +148,15 @@ function updateAlertDetails(best) {
   $('mapLink').classList.remove('hidden');
 }
 function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, criticalOverride) {
-  const key = String(best.p.t);
+  const suppliedAt = Number(best && best.p && best.p.t), suppliedEta = Number(etaMs);
+  const targetAt = Number.isFinite(suppliedAt) && suppliedAt > Date.now() - 30000 ? suppliedAt : Date.now() + Math.max(5000, Number.isFinite(suppliedEta) ? suppliedEta : 5000);
+  best = Object.assign({}, best, { p: Object.assign({}, best.p, { t: targetAt }) });
+  const key = String(targetAt);
   if (!force && !fromNotification && (Date.now() < dismissedUntil || activeKey || key === expiredKey || best.p.t <= Date.now())) {
     if (activeKey) updateEta(etaTarget);
     return;
   }
-  activeKey = key; alertIsTest = !!isTest; alertMaxVolume = criticalOverride == null ? (!!isTest || etaMs <= 5 * 60 * 1000) : !!criticalOverride; muted = false; etaTarget = best.p.t; etaSpan = Math.max(1000, etaMs);
+  activeKey = key; alertIsTest = !!isTest; alertMaxVolume = criticalOverride == null ? (!!isTest || suppliedEta <= 5 * 60 * 1000) : !!criticalOverride; muted = false; etaTarget = targetAt; etaSpan = Math.max(1000, suppliedEta > 0 ? suppliedEta : targetAt - Date.now());
   $('alert').classList.remove('hidden', 'detailsOpen');
   $('alert').classList.toggle('is-test', !!isTest);
   $('alert').classList.toggle('is-critical', !!alertMaxVolume);
@@ -167,13 +170,12 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   updateAlertDetails(best);
   $('alertDetails').classList.add('hidden'); $('alMore').setAttribute('aria-expanded', 'false'); $('alMore span').textContent = 'Ver más información';
   setNativeAlertBrightness(alertMaxVolume && !silent);
-  const alertAt = Number(best.p.t);
-  updateEta(Number.isFinite(alertAt) && alertAt > 0 ? alertAt : Date.now() + Math.max(5000, Number(etaMs) || 5000));
+  updateEta(targetAt);
   startStrobe();
   armIdleMute();
   if (!silent && !inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound);
   if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
-  if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round(etaMs / 60000)) + ' min!', $('alWhy').textContent);
+  if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round((targetAt - Date.now()) / 60000)) + ' min!', $('alWhy').textContent);
 }
 document.addEventListener('click', e => {
   if (e.target.closest('#alMore')) {
@@ -190,6 +192,7 @@ document.addEventListener('click', e => {
 function updateEta(t) {
   clearInterval(etaTimer);
   const target = Number(t);
+  if (!Number.isFinite(target) || !$('alEta')) return;
   const tick = () => {
     const ms = target - Date.now();
     if (ms <= 0) {

@@ -58,6 +58,7 @@ public class MainActivity extends BridgeActivity {
     private void take(Intent i) {
         if (i != null && i.getBooleanExtra("alert", false)) {
             alertEta = i.getLongExtra("eta", 0);
+            if (alertEta <= 0) alertEta = System.currentTimeMillis() + 5000L;
             alertPct = i.getIntExtra("pct", 0);
             alertTest = i.getBooleanExtra("test", false);
             alertCritical = i.getBooleanExtra("critical", alertTest);
