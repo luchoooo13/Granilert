@@ -8,6 +8,7 @@
 <title>Granilert</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -116,10 +117,11 @@
     </div>
     <button id="alMore" class="moreInfo" type="button" aria-expanded="false" aria-controls="alertDetails">⌄ <span>Ver más información</span></button>
     <div id="alertDetails" class="alertDetails hidden">
+      <div class="detailsTop"><button id="detailsBack" class="detailsBack" type="button" aria-label="Volver a la alerta">‹ <span>Volver a la alerta</span></button><strong>Información de la alerta</strong></div>
       <section class="infoCard mapCard">
-        <div class="infoCardHead"><strong>Mapa de la alerta</strong><span>Ubicación estimada</span></div>
-        <div class="mapFrame"><iframe id="alMap" title="Mapa de la ubicación de la alerta" loading="lazy" referrerpolicy="no-referrer"></iframe><div id="mapFallback" class="mapFallback hidden">No se pudo cargar el mapa. Revisá la ubicación configurada.</div></div>
-        <p id="mapCaption" class="infoNote">El punto muestra la ubicación usada para esta estimación. No representa un epicentro exacto.</p>
+        <div class="infoCardHead"><strong>Mapa de la zona analizada</strong><span>Ubicación real</span></div>
+        <div class="mapFrame"><div id="alMap" role="application" aria-label="Mapa de la zona analizada"></div><div id="mapFallback" class="mapFallback hidden">No se pudo cargar el mapa. Revisá la ubicación configurada.</div></div>
+        <p id="mapCaption" class="infoNote">El punto muestra la zona usada para calcular el riesgo. El modelo actual no recibe una coordenada independiente de una célula de granizo.</p>
         <a id="mapLink" class="mapLink" href="#" target="_blank" rel="noopener">Abrir mapa completo</a>
       </section>
       <section class="infoCard">
@@ -132,6 +134,7 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="detector.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="app.js"></script>
 </body>
 </html>

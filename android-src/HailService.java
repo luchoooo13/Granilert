@@ -385,6 +385,15 @@ public class HailService extends Service {
             K(nz(g(p, "precip"), 0) / 3, 0, 3), K((nz(g(p, "gust"), 0) - 8) / 8, 0, 3) };
     }
 
+    double contextScore(Map<String, Double> p) {
+        double code = nz(g(p, "code"), 0), cape = nz(g(p, "cape"), 0), li = nz(g(p, "li"), 0);
+        double storm = code >= 95 ? 1 : 0, hail = (code == 96 || code == 99) ? 1 : 0;
+        double instability = K((cape - 900) / 1800, 0, 1) * .55 + K((-li - 2) / 6, 0, 1) * .45;
+        double precip = K(nz(g(p, "precip"), 0) / 4, 0, 1), prob = K(nz(g(p, "prob"), 0) / 100, 0, 1);
+        double gust = K((nz(g(p, "gust"), 0) - 10) / 14, 0, 1), humidity = K((nz(g(p, "humidity"), 50) - 60) / 35, 0, 1);
+        return K(100 * (.25 * storm + .22 * hail + .20 * instability + .13 * precip + .10 * prob + .06 * gust + .04 * humidity), 0, 100);
+    }
+
     static double g(Map<String, Double> p, String k) { Double v = p.get(k); return v == null ? Double.NaN : v; }
 
     String httpGet(String u) throws Exception {
@@ -428,7 +437,7 @@ public class HailService extends Service {
         String base = "https://api.open-meteo.com/v1/forecast?latitude=" + c.getDouble("lat") + "&longitude=" + c.getDouble("lon")
             + "&timezone=GMT&forecast_days=2&past_minutely_15=2&wind_speed_unit=ms";
         String body = httpGet(base + "&minutely_15=weather_code,cape,lifted_index,precipitation,wind_gusts_10m"
-            + "&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa");
+            + "&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa,precipitation_probability,relative_humidity_2m");
         if (body == null) body = httpGet(base + "&minutely_15=weather_code,cape,precipitation,wind_gusts_10m&hourly=freezing_level_height");
         if (body == null) throw new Exception("api");
         JSONObject d = new JSONObject(body), m = d.getJSONObject("minutely_15"), h = d.getJSONObject("hourly");
@@ -442,7 +451,7 @@ public class HailService extends Service {
         SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
         f.setTimeZone(TimeZone.getTimeZone("UTC"));
         long now = System.currentTimeMillis(), win = c.optInt("minutes", 10) * 60000L;
-        double best = 0; long eta = 0, bestAt = 0; int seen = 0;
+        double best = 0; long eta = 0, bestAt = 0; int seen = 0, convectiveSeen = 0;
         for (int i = 0; i < mt.length() && seen < 4; i++) {
             String ts = mt.getString(i);
             long t = f.parse(ts).getTime();
@@ -457,11 +466,14 @@ public class HailService extends Service {
                 p.put("fl", arr(h, "freezing_level_height", j)); p.put("cin", arr(h, "convective_inhibition", j));
                 p.put("t850", arr(h, "temperature_850hPa", j)); p.put("t500", arr(h, "temperature_500hPa", j));
                 p.put("v850", arr(h, "wind_speed_850hPa", j)); p.put("v500", arr(h, "wind_speed_500hPa", j));
+                p.put("prob", arr(h, "precipitation_probability", j)); p.put("humidity", arr(h, "relative_humidity_2m", j));
             }
             double[] x = feat(p);
             double z = b;
             for (int k = 0; k < x.length && k < w.length; k++) z += x[k] * w[k];
-            double pr = Math.round(100.0 / (1.0 + Math.exp(-z)));
+            double basePr = 100.0 / (1.0 + Math.exp(-z));
+            double pr = Math.round(K(basePr * .62 + contextScore(p) * .38 + (convectiveSeen > 0 ? 8 : 0), 0, 100));
+            if (nz(g(p, "code"), 0) >= 95) convectiveSeen++;
             if (pr > best) { best = pr; eta = Math.max(0, t - now); bestAt = t; }
         }
         return new double[] { best, eta, bestAt };

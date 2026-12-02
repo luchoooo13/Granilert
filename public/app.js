@@ -54,7 +54,7 @@ async function check() {
     const r = await Detector.fetchPoints(lat, lon), a = Detector.analyze(r, Date.now(), S.minutes, M), best = a.best;
     lastFeat = best.x; renderTimeline(a.list);
     $('lastCheck').textContent = 'Act. ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-    renderStatus(best);
+    renderStatus(best, a.ai);
     if (!alertIsTest && !NAT) {
       const now = Date.now();
       if (activeKey) {
@@ -72,7 +72,7 @@ async function check() {
 }
 
 /* ---------- UI ---------- */
-function renderStatus(b) {
+function renderStatus(b, ai) {
   const st = $('status'), pct = b.s;
   st.className = pct >= S.threshold ? 'bad' : pct >= S.threshold * 0.6 ? 'warn' : 'ok';
   $('stIcon').textContent = pct + '%';
@@ -81,7 +81,7 @@ function renderStatus(b) {
   $('stTitle').textContent = st.className === 'bad' ? '¡Granizo inminente!' : st.className === 'warn' ? 'Vigilancia' : 'Sin granizo';
   $('stSub').textContent = st.className === 'ok' ? 'Sin riesgo en los próximos ' + S.minutes + ' min' : (b.why[0] || 'Condiciones inestables');
   st.style.setProperty('--p', pct);
-  $('scoreTxt').textContent = 'Alerta desde ' + S.threshold + '% · ventana de ' + S.minutes + ' min';
+  $('scoreTxt').textContent = 'IA: ' + (ai ? ai.confidence : pct) + '% confianza · alerta desde ' + S.threshold + '%';
 }
 function renderTimeline(arr) {
   const el = $('timeline'), lb = $('tlLabels'); el.innerHTML = ''; lb.innerHTML = '';
@@ -108,6 +108,29 @@ function setNativeAlertBrightness(on) {
   if (!NAT || !NAT.setAlertBrightness) return;
   try { const p = NAT.setAlertBrightness({ enabled: !!on }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
+let alertMap = null, alertZone = null, alertPoint = null, alertRadar = null, alertMapToken = 0;
+async function renderAlertMap(lat, lon, hasCoords) {
+  const token = ++alertMapToken, box = $('alMap'), fallback = $('mapFallback');
+  if (!window.L) { box.classList.add('hidden'); fallback.textContent = 'El mapa no está disponible sin conexión.'; fallback.classList.remove('hidden'); return; }
+  box.classList.remove('hidden'); fallback.classList.add('hidden');
+  if (!alertMap) {
+    alertMap = L.map(box, { zoomControl: true, attributionControl: true }).setView([lat, lon], 11);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(alertMap);
+  } else alertMap.setView([lat, lon], 11);
+  if (alertZone) alertMap.removeLayer(alertZone);
+  if (alertPoint) alertMap.removeLayer(alertPoint);
+  if (alertRadar) { alertMap.removeLayer(alertRadar); alertRadar = null; }
+  alertZone = L.circle([lat, lon], { radius: 25000, color: '#ff4152', weight: 2, fillColor: '#ff4152', fillOpacity: .1 }).addTo(alertMap);
+  alertPoint = L.circleMarker([lat, lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#ed1c2e', fillOpacity: 1 }).addTo(alertMap).bindPopup(hasCoords ? 'Tu ubicación GPS · zona analizada' : 'Ubicación configurada · zona analizada');
+  alertMap.invalidateSize();
+  try {
+    const r = await fetch('https://api.rainviewer.com/public/weather-maps.json', { cache: 'no-store' });
+    const data = await r.json(), frames = data && data.radar && data.radar.past;
+    const frame = frames && frames[frames.length - 1];
+    if (token !== alertMapToken || !frame || !data.host) return;
+    alertRadar = L.tileLayer(data.host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png', { opacity: .62, maxZoom: 7, attribution: 'Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>' }).addTo(alertMap);
+  } catch (e) { /* El mapa base y la zona siguen funcionando si el radar no responde. */ }
+}
 function updateAlertDetails(best) {
   const lat = Number(lastCoords && lastCoords.lat), lon = Number(lastCoords && lastCoords.lon);
   const fallbackLat = Number(S.lat), fallbackLon = Number(S.lon);
@@ -119,11 +142,10 @@ function updateAlertDetails(best) {
   if (!Number.isFinite(mapLat) || !Number.isFinite(mapLon)) {
     $('alMap').classList.add('hidden'); $('mapFallback').classList.remove('hidden'); $('mapLink').classList.add('hidden'); return;
   }
-  const d = .035, bbox = [mapLon - d, mapLat - d, mapLon + d, mapLat + d].join(',');
-  const url = 'https://www.openstreetmap.org/export/embed.html?bbox=' + encodeURIComponent(bbox) + '&layer=mapnik&marker=' + encodeURIComponent(mapLat + ',' + mapLon);
-  $('alMap').src = url; $('mapLink').href = 'https://www.openstreetmap.org/?mlat=' + encodeURIComponent(mapLat) + '&mlon=' + encodeURIComponent(mapLon) + '#map=13/' + encodeURIComponent(mapLat) + '/' + encodeURIComponent(mapLon);
-  $('mapCaption').textContent = hasCoords ? 'El punto muestra tu ubicación GPS usada para esta estimación.' : 'El punto muestra la ubicación configurada para esta estimación. No representa un epicentro exacto.';
-  $('alMap').classList.remove('hidden'); $('mapFallback').classList.add('hidden'); $('mapLink').classList.remove('hidden');
+  renderAlertMap(mapLat, mapLon, hasCoords);
+  $('mapLink').href = 'https://www.openstreetmap.org/?mlat=' + encodeURIComponent(mapLat) + '&mlon=' + encodeURIComponent(mapLon) + '#map=13/' + encodeURIComponent(mapLat) + '/' + encodeURIComponent(mapLon);
+  $('mapCaption').textContent = hasCoords ? 'Punto rojo: tu ubicación GPS. El radar muestra precipitación detectada alrededor; no es una coordenada exacta de granizo.' : 'Punto rojo: ubicación configurada. El radar muestra precipitación detectada alrededor; no es una coordenada exacta de granizo.';
+  $('mapLink').classList.remove('hidden');
 }
 function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, criticalOverride) {
   const key = String(best.p.t);
@@ -132,7 +154,7 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
     return;
   }
   activeKey = key; alertIsTest = !!isTest; alertMaxVolume = criticalOverride == null ? (!!isTest || etaMs <= 5 * 60 * 1000) : !!criticalOverride; muted = false; etaTarget = best.p.t; etaSpan = Math.max(1000, etaMs);
-  $('alert').classList.remove('hidden');
+  $('alert').classList.remove('hidden', 'detailsOpen');
   $('alert').classList.toggle('is-test', !!isTest);
   $('alert').classList.toggle('is-critical', !!alertMaxVolume);
   $('alert').classList.toggle('is-mild', !alertMaxVolume);
@@ -145,7 +167,8 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   updateAlertDetails(best);
   $('alertDetails').classList.add('hidden'); $('alMore').setAttribute('aria-expanded', 'false'); $('alMore span').textContent = 'Ver más información';
   setNativeAlertBrightness(alertMaxVolume && !silent);
-  updateEta(best.p.t);
+  const alertAt = Number(best.p.t);
+  updateEta(Number.isFinite(alertAt) && alertAt > 0 ? alertAt : Date.now() + Math.max(5000, Number(etaMs) || 5000));
   startStrobe();
   armIdleMute();
   if (!silent && !inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound);
@@ -155,13 +178,20 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
 document.addEventListener('click', e => {
   if (e.target.closest('#alMore')) {
     const details = $('alertDetails'), open = details.classList.toggle('hidden') === false;
+    $('alert').classList.toggle('detailsOpen', open);
+    if (open && alertMap) setTimeout(() => alertMap.invalidateSize(), 80);
     $('alMore').setAttribute('aria-expanded', String(open)); $('alMore span').textContent = open ? 'Ocultar información' : 'Ver más información';
+  }
+  if (e.target.closest('#detailsBack')) {
+    $('alertDetails').classList.add('hidden'); $('alert').classList.remove('detailsOpen');
+    $('alMore').setAttribute('aria-expanded', 'false'); $('alMore span').textContent = 'Ver más información';
   }
 });
 function updateEta(t) {
   clearInterval(etaTimer);
+  const target = Number(t);
   const tick = () => {
-    const ms = t - Date.now();
+    const ms = target - Date.now();
     if (ms <= 0) {
       $('alEta').textContent = 'AHORA';
       $('alert').style.setProperty('--eta-ring', '0deg');
@@ -171,7 +201,7 @@ function updateEta(t) {
     $('alEta').textContent = Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
     $('alert').style.setProperty('--eta-ring', Math.max(0, Math.min(360, ms / Math.max(1000, etaSpan) * 360)) + 'deg');
   };
-  tick(); if (t > Date.now()) etaTimer = setInterval(tick, 1000);
+  tick(); if (target > Date.now()) etaTimer = setInterval(tick, 1000);
 }
 async function requestBrowserFlashPermission() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador no permite usar el flash de cámara');
@@ -223,7 +253,7 @@ function armIdleMute() {
 }
 function closeAlert() {
   const wasMuted = muted;
-  $('alert').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
+  $('alert').classList.add('hidden'); $('alert').classList.remove('detailsOpen'); $('alertDetails').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
   activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test', 'is-critical', 'is-mild'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
   if (NAT) {
     try {

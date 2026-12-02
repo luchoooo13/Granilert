@@ -40,6 +40,16 @@ const base = 1_800_000_000_000;
 
 console.log('OK: pruebas sintéticas de confirmación temporal del detector');
 
+// El motor contextual debe distinguir una tormenta convectiva persistente de una señal seca aislada.
+{
+  const model = Detector.prior();
+  const calm = { t: base + 600000, code: 2, cape: 150, li: 2, precip: 0, precipProb: 10, gust: 5, humidity: 45, t850: 285, t500: 250, v850: 4, v500: 8, fl: 3300, cin: 30 };
+  const storm = { ...calm, code: 99, cape: 2200, li: -6, precip: 4, precipProb: 90, gust: 22, humidity: 92 };
+  assert.ok(Detector.contextScore(storm) > Detector.contextScore(calm), 'el contexto convectivo aumenta el riesgo');
+  assert.ok(Detector.intelligentScore(model, storm, [{ p: storm }, { p: storm }]) > Detector.intelligentScore(model, calm, [{ p: calm }, { p: calm }]), 'la decisión combina contexto y modelo base');
+}
+console.log('OK: motor contextual de precisión');
+
 // El servidor centraliza niveles y vencimiento: leve 5–10 min, crítico hasta 5 min.
 assert.deepEqual(decideHailStage(55, 600), { stage: 'mild', level: 'leve' });
 assert.deepEqual(decideHailStage(64, 301), { stage: 'mild', level: 'leve' });

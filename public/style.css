@@ -212,3 +212,14 @@ input[type=search]:focus,select:focus{border-color:var(--primary);box-shadow:0 0
 .detailRows{display:grid;gap:8px}.detailRows>div{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid rgba(190,216,255,.14)}.detailRows span{color:#aabbd4;font-size:12px}.detailRows b{max-width:62%;color:#f2f6ff;font-size:12px;text-align:right;overflow-wrap:anywhere}
 #alert.is-mild .moreInfo,#alert.is-mild .infoCard{background:rgba(48,27,3,.55);border-color:rgba(255,208,106,.3)}
 @media(max-height:700px) and (orientation:portrait){.mapFrame{height:175px}.alertDetails{gap:9px}.infoCard{padding:11px}}
+
+/* Vista completa de información */
+#alert.detailsOpen .alertBox > :not(#alertDetails){visibility:hidden;pointer-events:none}
+#alert.detailsOpen .alertDetails{visibility:visible;pointer-events:auto}
+.alertDetails{position:fixed;inset:0;z-index:101;overflow:auto;display:flex;flex-direction:column;gap:14px;width:100%;max-width:none;padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:linear-gradient(180deg,#0d2b5b,#071a39 72%,#06142d);text-align:left}
+.detailsTop{display:flex;align-items:center;gap:14px;width:100%;max-width:720px;margin:0 auto 2px;color:#f2f6ff}.detailsTop>strong{font-size:17px}.detailsBack{display:flex;align-items:center;gap:5px;min-height:44px;padding:8px 12px;border:1px solid rgba(190,216,255,.35);border-radius:12px;background:rgba(3,14,35,.45);color:#e7f0ff;font-weight:800}.detailsBack:first-letter{font-size:27px;line-height:15px}.detailsTop~.infoCard{width:100%;max-width:720px;margin:0 auto}.alertDetails .mapCard{padding:12px}.alertDetails .mapFrame{height:min(52vh,430px);min-height:250px}.alertDetails .infoCardHead{padding:2px 3px 9px}.alertDetails .infoNote{font-size:12px;line-height:1.4}
+#alert.detailsOpen .alertClose{z-index:103}
+@media(max-width:420px){.detailsTop>strong{font-size:15px}.detailsTop{gap:9px}.alertDetails{gap:11px}.alertDetails .mapFrame{min-height:235px}}
+
+/* Leaflet + radar gratuito */
+.mapFrame #alMap{display:block;width:100%;height:100%;z-index:1}.mapFrame .leaflet-container{font:inherit;background:#182943}.mapFrame .leaflet-control-attribution{font-size:9px}.mapFrame .leaflet-popup-content-wrapper,.mapFrame .leaflet-popup-tip{background:#101b30;color:#f3f6ff}.mapFrame .leaflet-popup-content{font-size:12px}.mapFrame .leaflet-control-zoom a{background:#14233d;color:#fff;border-color:rgba(255,255,255,.25)}

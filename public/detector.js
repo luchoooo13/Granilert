@@ -29,20 +29,35 @@
     for (let i = 0; i < x.length; i++) M.w[i] -= lr * (g * x[i] + lam * (M.w[i] - PRIOR.w[i]));
     M.b -= lr * (g + lam * (M.b - PRIOR.b)); M.n = (M.n || 0) + 1; return M;
   }
-  function why(p) {
+  function contextScore(p) {
+    const storm = p.code >= 95 ? 1 : 0, hail = p.code === 96 || p.code === 99 ? 1 : 0;
+    const instability = K((N(p.cape, 0) - 900) / 1800, 0, 1) * .55 + K((-N(p.li, 0) - 2) / 6, 0, 1) * .45;
+    const precip = K(N(p.precip, 0) / 4, 0, 1), precipProb = K(N(p.precipProb, 0) / 100, 0, 1);
+    const gust = K((N(p.gust, 0) - 10) / 14, 0, 1), moisture = K((N(p.humidity, 50) - 60) / 35, 0, 1);
+    return K(100 * (.25 * storm + .22 * hail + .20 * instability + .13 * precip + .10 * precipProb + .06 * gust + .04 * moisture), 0, 100);
+  }
+  function intelligentScore(M, p, nearby) {
+    const base = 100 * predict(M, feat(p)), context = contextScore(p), agreement = 1 - Math.abs(base - context) / 100;
+    const persistent = nearby && nearby.filter(x => x.p.code >= 95 || contextScore(x.p) >= 45).length >= 2 ? 8 : 0;
+    const isolatedPenalty = nearby && nearby.length >= 3 && nearby.filter(x => contextScore(x.p) >= 35).length === 1 ? 7 : 0;
+    return Math.round(K(base * (.56 + agreement * .12) + context * (.32 - agreement * .12) + persistent - isolatedPenalty, 0, 100));
+  }
+  function why(p, list) {
     const w = [];
     if (p.code === 99 || p.code === 96) w.push('Tormenta con granizo (modelo)'); else if (p.code >= 95) w.push('Tormenta eléctrica');
     if (p.cape >= 1500) w.push('CAPE ' + Math.round(p.cape));
     if (p.li != null && p.li <= -4) w.push('Atmósfera muy inestable');
     if (p.gust >= 18) w.push('Ráfagas ' + Math.round(p.gust * 3.6) + ' km/h');
-    if (p.precip >= 2) w.push('Lluvia intensa');
+    if (p.precip >= 2 || p.precipProb >= 70) w.push(p.precip >= 2 ? 'Lluvia intensa' : 'Alta probabilidad de precipitación');
+    if (p.humidity >= 85) w.push('Humedad elevada');
+    if (list && list.length >= 2 && list.filter(x => x.p.code >= 95).length >= 2) w.push('Señal persistente en varios tramos');
     return w;
   }
   const ft = u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 15000); return fetch(u, { signal: c.signal }).finally(() => clearTimeout(t)); };
   async function fetchPoints(lat, lon) {
     const base = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&timezone=GMT&forecast_days=2&past_minutely_15=2&wind_speed_unit=ms';
     const mi = 'weather_code,cape,lifted_index,precipitation,wind_gusts_10m';
-    let r = await ft(base + '&minutely_15=' + mi + '&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa');
+    let r = await ft(base + '&minutely_15=' + mi + '&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa,precipitation_probability,relative_humidity_2m,temperature_2m');
     if (!r.ok) r = await ft(base + '&minutely_15=weather_code,cape,precipitation,wind_gusts_10m&hourly=freezing_level_height');
     if (!r.ok) throw new Error('API ' + r.status);
     const d = await r.json(), m = d.minutely_15, h = d.hourly, H = {};
@@ -50,14 +65,16 @@
     const g = (k, i) => (h[k] && i != null ? h[k][i] : null);
     return m.time.map((t, i) => { const j = H[t.slice(0, 13)]; return {
       t: Date.parse(t + ':00Z'), code: m.weather_code[i] ?? 0, cape: m.cape[i], li: m.lifted_index ? m.lifted_index[i] : null,
-      precip: m.precipitation[i], gust: m.wind_gusts_10m[i], fl: g('freezing_level_height', j), cin: g('convective_inhibition', j),
+      precip: m.precipitation[i], gust: m.wind_gusts_10m[i], precipProb: g('precipitation_probability', j), humidity: g('relative_humidity_2m', j), temperature: g('temperature_2m', j), fl: g('freezing_level_height', j), cin: g('convective_inhibition', j),
       t850: g('temperature_850hPa', j), t500: g('temperature_500hPa', j), v850: g('wind_speed_850hPa', j), v500: g('wind_speed_500hPa', j) }; });
   }
   function analyze(pts, now, minutes, M) {
-    const list = pts.filter(p => p.t + 9e5 > now).slice(0, 4).map(p => { const x = feat(p); return { p, x, s: Math.round(100 * predict(M, x)), why: why(p) }; });
+    const raw = pts.filter(p => p.t + 9e5 > now).slice(0, 4).map(p => ({ p, x: feat(p) }));
+    const list = raw.map(item => ({ ...item, s: intelligentScore(M, item.p, raw), why: why(item.p, raw) }));
     const win = list.filter(e => e.p.t <= now + minutes * 6e4);
     const best = win.reduce((a, b) => (!a || b.s > a.s ? b : a), null) || { s: 0, why: [], p: { t: now }, x: list[0] ? list[0].x : null };
-    return { list, best };
+    const persistent = list.filter(x => x.s >= 50).length;
+    return { list, best, ai: { confidence: Math.round(K(best.s * .72 + persistent * 7, 0, 100)), persistent, context: contextScore(best.p) } };
   }
-  return { prior, feat, predict, update, fetchPoints, analyze, confirmAlert, resetConfirmation };
+  return { prior, feat, predict, contextScore, intelligentScore, update, fetchPoints, analyze, confirmAlert, resetConfirmation };
 });
