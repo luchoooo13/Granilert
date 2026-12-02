@@ -128,9 +128,13 @@ public class HailService extends Service {
         return Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, ch) : new Notification.Builder(this);
     }
 
+    int pendingFlags() {
+        return PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+    }
+
     PendingIntent openApp() {
         Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        return PendingIntent.getActivity(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(this, 1, i, pendingFlags());
     }
 
     Intent alertIntent(int pct, long etaAt, boolean isTest, boolean critical) {
@@ -141,7 +145,7 @@ public class HailService extends Service {
 
     // Abre la app directo en la pantalla de alerta (también con el celu bloqueado)
     PendingIntent openAlert(int pct, long etaAt, boolean isTest, boolean critical) {
-        return PendingIntent.getActivity(this, 3, alertIntent(pct, etaAt, isTest, critical), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(this, 3, alertIntent(pct, etaAt, isTest, critical), pendingFlags());
     }
 
     void bringAlertToFront(int pct, long etaAt, boolean isTest) {
@@ -163,12 +167,14 @@ public class HailService extends Service {
 
     void scheduleTick(int sec) {
         AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + sec * 1000L, tickIntent());
+        long at = System.currentTimeMillis() + sec * 1000L;
+        if (Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, tickIntent());
+        else am.set(AlarmManager.RTC_WAKEUP, at, tickIntent());
     }
 
     PendingIntent tickIntent() {
         return PendingIntent.getService(this, 7, new Intent(this, HailService.class).setAction("TICK"),
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            pendingFlags());
     }
 
     void cancelTick() { ((AlarmManager) getSystemService(Context.ALARM_SERVICE)).cancel(tickIntent()); }

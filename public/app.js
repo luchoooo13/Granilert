@@ -188,14 +188,17 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   $('alTime').textContent = new Date(best.p.t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
   $('alPlace').textContent = S.name || 'Tu ubicación';
   $('alWhy').textContent = best.why.slice(0, 3).join(' · ') || 'Condiciones de granizo detectadas';
-  updateAlertDetails(best);
+  updateEta(targetAt);
+  try { updateAlertDetails(best); } catch (e) { console.warn('No se pudo cargar el detalle del mapa', e); }
   $('alertDetails').classList.add('hidden'); $('alMore').setAttribute('aria-expanded', 'false'); $('alMore span').textContent = 'Ver más información';
   setNativeAlertBrightness(alertMaxVolume && !silent);
-  updateEta(targetAt);
   clearInterval(etaGuardTimer);
   etaGuardTimer = setInterval(() => {
     const el = $('alEta');
-    if (!$('alert').classList.contains('hidden') && el && el.textContent.trim() === '--') updateEta(etaTarget);
+    if (!$('alert').classList.contains('hidden') && el && el.textContent.trim() === '--') {
+      if (!(etaTarget > 0)) etaTarget = Date.now() + 5000;
+      updateEta(etaTarget);
+    }
   }, 250);
   startStrobe();
   armIdleMute();

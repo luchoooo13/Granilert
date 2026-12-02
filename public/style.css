@@ -223,3 +223,12 @@ input[type=search]:focus,select:focus{border-color:var(--primary);box-shadow:0 0
 
 /* Leaflet + radar gratuito */
 .mapFrame #alMap{display:block;width:100%;height:100%;z-index:1}.mapFrame .leaflet-container{font:inherit;background:#182943}.mapFrame .leaflet-control-attribution{font-size:9px}.mapFrame .leaflet-popup-content-wrapper,.mapFrame .leaflet-popup-tip{background:#101b30;color:#f3f6ff}.mapFrame .leaflet-popup-content{font-size:12px}.mapFrame .leaflet-control-zoom a{background:#14233d;color:#fff;border-color:rgba(255,255,255,.25)}
+
+/* Ajuste visual y compatibilidad de la pantalla de alerta */
+#alert{background:radial-gradient(760px 480px at 50% 0%,#214d95 0%,#0d2b5b 46%,#06152f 100%)}
+.alertBox{margin:0 auto;justify-content:flex-start;padding-top:clamp(4px,1.5dvh,14px)}
+#alert.is-mild{background:radial-gradient(760px 480px at 50% 0%,#31558a 0%,#122f60 48%,#071832 100%)}
+#alert.is-mild .alertBanner{background:linear-gradient(105deg,#c27b16,#93600d);border-color:#ffd36a;box-shadow:0 8px 28px rgba(0,0,0,.28)}
+.countdownRing{box-shadow:0 0 0 1px rgba(255,255,255,.15),0 14px 34px rgba(0,0,0,.3)}
+.alertWhy{max-width:480px;padding:0 10px;font-weight:700}
+.alertMeta{box-shadow:0 10px 26px rgba(0,0,0,.18)}
