@@ -328,16 +328,19 @@ function speakText(maxVolume) {
     if (!S.voice || !('speechSynthesis' in window)) return res();
     const m = Math.max(0, Math.round((etaTarget - Date.now()) / 60000));
     const u = new SpeechSynthesisUtterance(m <= 1 ? 'Granizo inminente. Busque refugio ahora.' : 'Alerta de granizo. Granizo en ' + m + ' minutos. Busque refugio.');
-    u.lang = 'es-AR'; u.volume = S.volume / 100; u.onend = u.onerror = res;
+    u.lang = 'es-AR'; u.volume = maxVolume ? 1 : S.volume / 100; u.onend = u.onerror = res;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
 async function startSound(maxVolume = false, soundName = S.sound) {
-  stopSound(); ringing = true; const my = token, c = ctx(), b = await buf(soundName);
+  stopSound(); ringing = true; const my = token, c = ctx();
+  try { if (c.state === 'suspended') await c.resume(); } catch (e) { console.warn('El navegador bloqueó el audio hasta una interacción', e); }
+  const b = await buf(soundName);
+  try { if (c.state === 'suspended') await c.resume(); } catch (e) {}
   do {
     if (!ringing || my !== token) break;
     await new Promise(res => {
-      src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = S.volume / 100;
+      src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = maxVolume ? 1 : S.volume / 100;
       src.connect(g); g.connect(c.destination); src.onended = res; src.start();
     });
     if (!ringing || my !== token) break;

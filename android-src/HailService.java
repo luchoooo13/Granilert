@@ -537,6 +537,7 @@ public class HailService extends Service {
     void playAlarm(JSONObject c, long etaAt, boolean critical, boolean maxVolume) {
         stopAlarm();
         ringing = true; curCfg = c; criticalRinging = critical; maxVolumeRinging = maxVolume; criticalEtaAt = critical ? etaAt : 0L;
+        if (critical || maxVolume) raiseAlarmVolume();
         curMin = (int) Math.max(0L, Math.ceil((etaAt - System.currentTimeMillis()) / 60000.0));
         if (critical) { main.removeCallbacks(etaStopR); main.post(etaStopR); }
         if (c.optBoolean("flash", false)) startTorchStrobe();
@@ -631,7 +632,7 @@ public class HailService extends Service {
             if (res == 0) { speak(); return; }
             if (mp != null) mp.release();
             mp = MediaPlayer.create(this, res, alarmAttrs(), AudioManager.AUDIO_SESSION_ID_GENERATE);
-            float v = Math.max(0.05f, Math.min(1f, curCfg.optInt("volume", 80) / 100f));
+            float v = (criticalRinging || maxVolumeRinging) ? 1f : Math.max(0.05f, Math.min(1f, curCfg.optInt("volume", 80) / 100f));
             mp.setVolume(v, v);
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 public void onCompletion(MediaPlayer m) { speak(); }
