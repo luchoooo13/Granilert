@@ -202,7 +202,7 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   }, 250);
   startStrobe();
   armIdleMute();
-  if (!silent && !inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo iniciar el sonido de alerta', e));
+  if (!silent && !inQuiet() && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo iniciar el sonido de alerta', e));
   if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round((targetAt - Date.now()) / 60000)) + ' min!', $('alWhy').textContent);
 }
