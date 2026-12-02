@@ -29,7 +29,7 @@ const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false;
-let activeKey = null, dismissedUntil = 0, etaTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
+let activeKey = null, dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -192,6 +192,11 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   $('alertDetails').classList.add('hidden'); $('alMore').setAttribute('aria-expanded', 'false'); $('alMore span').textContent = 'Ver más información';
   setNativeAlertBrightness(alertMaxVolume && !silent);
   updateEta(targetAt);
+  clearInterval(etaGuardTimer);
+  etaGuardTimer = setInterval(() => {
+    const el = $('alEta');
+    if (!$('alert').classList.contains('hidden') && el && el.textContent.trim() === '--') updateEta(etaTarget);
+  }, 250);
   startStrobe();
   armIdleMute();
   if (!silent && !inQuiet() && (force || !(NAT && S.bg))) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound);
@@ -277,7 +282,7 @@ function armIdleMute() {
 }
 function closeAlert() {
   const wasMuted = muted;
-  $('alert').classList.add('hidden'); $('alert').classList.remove('detailsOpen'); $('alertDetails').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearTimeout(idleMuteTimer);
+  $('alert').classList.add('hidden'); $('alert').classList.remove('detailsOpen'); $('alertDetails').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearInterval(etaGuardTimer); clearTimeout(idleMuteTimer);
   activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test', 'is-critical', 'is-mild'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
   if (NAT) {
     try {
