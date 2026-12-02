@@ -92,6 +92,7 @@ public class HailService extends Service {
             String nextCfg = in.getStringExtra("cfg"), oldCfg = sp.getString("cfg", "{}");
             try { if (!riskSignature(new JSONObject(oldCfg)).equals(riskSignature(new JSONObject(nextCfg)))) resetRisk(); } catch (Exception e) { resetRisk(); }
             sp.edit().putString("cfg", nextCfg).apply();
+            if (ringing) try { curCfg = new JSONObject(nextCfg); } catch (Exception e) { }
         }
         if ("STOP".equals(a)) {
             stopAlarm(); cancelUrgentNotification(); main.removeCallbacks(testPollR); cancelTick(); stopForeground(true); stopSelf();
@@ -526,7 +527,6 @@ public class HailService extends Service {
         stopAlarm();
         ringing = true; curCfg = c; criticalRinging = critical; maxVolumeRinging = maxVolume; criticalEtaAt = critical ? etaAt : 0L;
         curMin = (int) Math.max(0L, Math.ceil((etaAt - System.currentTimeMillis()) / 60000.0));
-        if (maxVolume) raiseAlarmVolume();
         if (critical) { main.removeCallbacks(etaStopR); main.post(etaStopR); }
         if (c.optBoolean("flash", false)) startTorchStrobe();
         if (c.optBoolean("voice", true)) {
@@ -620,7 +620,7 @@ public class HailService extends Service {
             if (res == 0) { speak(); return; }
             if (mp != null) mp.release();
             mp = MediaPlayer.create(this, res, alarmAttrs(), AudioManager.AUDIO_SESSION_ID_GENERATE);
-            float v = maxVolumeRinging ? 1f : curCfg.optInt("volume", 80) / 100f;
+            float v = Math.max(0.05f, Math.min(1f, curCfg.optInt("volume", 80) / 100f));
             mp.setVolume(v, v);
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 public void onCompletion(MediaPlayer m) { speak(); }
@@ -645,7 +645,7 @@ public class HailService extends Service {
                 public void onError(String id) { main.postDelayed(cycleR, 400); }
             });
             Bundle b = new Bundle();
-            b.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, maxVolumeRinging ? 1f : curCfg.optInt("volume", 80) / 100f);
+            b.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Math.max(0.05f, Math.min(1f, curCfg.optInt("volume", 80) / 100f)));
             b.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM);
             if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, b, "g") != TextToSpeech.SUCCESS) main.postDelayed(cycleR, 600);
         } catch (Exception e) { main.postDelayed(cycleR, 1000); }

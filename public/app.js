@@ -299,7 +299,7 @@ function speakText(maxVolume) {
     if (!S.voice || !('speechSynthesis' in window)) return res();
     const m = Math.max(0, Math.round((etaTarget - Date.now()) / 60000));
     const u = new SpeechSynthesisUtterance(m <= 1 ? 'Granizo inminente. Busque refugio ahora.' : 'Alerta de granizo. Granizo en ' + m + ' minutos. Busque refugio.');
-    u.lang = 'es-AR'; u.volume = maxVolume ? 1 : S.volume / 100; u.onend = u.onerror = res;
+    u.lang = 'es-AR'; u.volume = S.volume / 100; u.onend = u.onerror = res;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
@@ -308,7 +308,7 @@ async function startSound(maxVolume = false, soundName = S.sound) {
   do {
     if (!ringing || my !== token) break;
     await new Promise(res => {
-      src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = maxVolume ? 1 : S.volume / 100;
+      src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = S.volume / 100;
       src.connect(g); g.connect(c.destination); src.onended = res; src.start();
     });
     if (!ringing || my !== token) break;
@@ -426,6 +426,7 @@ const bind = (id, key, fmt) => {
   else el.oninput = el.onchange = changed;
 };
 function onChange(key) {
+  if (['volume', 'sound', 'voice', 'repeat', 'vibrate'].includes(key)) pushNative();
   if (['useGps', 'lat', 'lon', 'minutes', 'threshold'].includes(key)) Detector.resetConfirmation(riskConfirmation);
   if (key === 'pollSec' && monitoring) { clearInterval(timer); timer = setInterval(check, S.pollSec * 1000); }
   if (key === 'wake') setWake();
