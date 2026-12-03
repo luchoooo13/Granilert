@@ -21,6 +21,7 @@ function setChip() {
 const Cap = window.Capacitor, isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 if (isNative) {
   const testLink = document.getElementById('testPageLink'); if (testLink) testLink.remove();
+  const audioUnlock = document.getElementById('btnAudioUnlock'); if (audioUnlock) audioUnlock.remove();
   const sensitivity = document.getElementById('sensitivityGroup'); if (sensitivity) sensitivity.remove();
   S.threshold = 50;
 }
@@ -28,7 +29,7 @@ const LN = isNative && Cap.Plugins ? Cap.Plugins.LocalNotifications : null;
 const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
-let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false;
+let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false, audioNeedsGesture = false;
 let activeKey = null, dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
 
 /* ---------- IA ---------- */
@@ -214,7 +215,10 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   }, 250);
   startStrobe(alertIsTest && alertMaxVolume);
   armIdleMute();
-  if (!silent && (!inQuiet() || alertMaxVolume) && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo iniciar el sonido de alerta', e));
+  if (!silent && (!inQuiet() || alertMaxVolume) && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => {
+    console.warn('No se pudo iniciar el sonido de alerta', e);
+    if (alertMaxVolume) toast(audioNeedsGesture ? 'El navegador bloqueó el audio: tocá 🔇 arriba para habilitarlo.' : 'No se pudo cargar el audio. Revisá la conexión y tocá 🔊 para probarlo.');
+  });
   if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) {
     if (alertMaxVolume) {
       clearInterval(vibrationRepeatTimer); navigator.vibrate([700, 120]);
@@ -333,7 +337,7 @@ if (!SOUNDS.includes(S.sound)) S.sound = 'alerta';
 const bufs = {}; let ringing = false, src = null, token = 0, etaTarget = 0;
 function ctx() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
   return audioCtx;
 }
 async function buf(n) {
@@ -351,9 +355,14 @@ function speakText(maxVolume) {
 }
 async function startSound(maxVolume = false, soundName = S.sound) {
   stopSound(); ringing = true; const my = token, c = ctx();
-  try { if (c.state === 'suspended') await c.resume(); } catch (e) { console.warn('El navegador bloqueó el audio hasta una interacción', e); }
+  if (c.state !== 'running') audioNeedsGesture = true;
+  try { if (c.state !== 'running') await c.resume(); } catch (e) { console.warn('El navegador bloqueó el audio hasta una interacción', e); }
+  if (my !== token || !ringing) return;
+  if (c.state !== 'running') { audioNeedsGesture = true; throw new Error('El navegador requiere una interacción para habilitar el audio'); }
   const b = await buf(soundName);
-  try { if (c.state === 'suspended') await c.resume(); } catch (e) {}
+  try { if (c.state !== 'running') await c.resume(); } catch (e) {}
+  if (c.state !== 'running') { audioNeedsGesture = true; throw new Error('El audio del navegador sigue bloqueado'); }
+  audioNeedsGesture = false;
   do {
     if (!ringing || my !== token) break;
     await new Promise(res => {
@@ -492,16 +501,36 @@ async function pollRemoteHail() {
   finally { remoteHailBusy = false; }
 }
 if (!isNative) { pollRemoteHail(); setInterval(pollRemoteHail, 10000); }
-function unlockCriticalAudio() {
+async function unlockCriticalAudio() {
   try {
     const c = ctx();
-    if (c.state === 'suspended') c.resume().then(() => {
-      if (activeKey && !muted && alertMaxVolume && c.state === 'running') startSound(true, alertIsTest ? 'alerta_inminente' : S.sound).catch(() => {});
-    }).catch(() => {});
-  } catch (e) {}
+    if (c.state !== 'running') await c.resume();
+    if (c.state === 'running') {
+      const button = $('btnAudioUnlock');
+      if (button) { button.textContent = '🔊'; button.title = 'Sonido habilitado en este navegador'; button.setAttribute('aria-label', 'Sonido habilitado'); }
+      if (activeKey && !muted && alertMaxVolume && audioNeedsGesture) startSound(true, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo reanudar el audio crítico', e));
+    }
+  } catch (e) { console.warn('El navegador no habilitó el audio', e); }
 }
 document.addEventListener('pointerdown', unlockCriticalAudio, { passive: true });
 document.addEventListener('keydown', unlockCriticalAudio);
+if ($('btnAudioUnlock')) $('btnAudioUnlock').onclick = async () => {
+  try {
+    await unlockCriticalAudio();
+    const c = ctx();
+    if (c.state !== 'running') throw new Error('El navegador mantuvo el audio bloqueado');
+    if (activeKey && alertMaxVolume) {
+      if (audioNeedsGesture) startSound(true, alertIsTest ? 'alerta_inminente' : S.sound).catch(() => {});
+      toast('Sonido crítico habilitado');
+      return;
+    }
+    const b = await buf(S.sound);
+    const sample = c.createBufferSource(), gain = c.createGain();
+    sample.buffer = b; gain.gain.value = Math.max(0.1, S.volume / 100); sample.connect(gain); gain.connect(c.destination); sample.start();
+    setTimeout(() => { try { sample.stop(); } catch (e) {} }, Math.min(1800, b.duration * 1000));
+    toast('Prueba de sonido. Si no se oye, revisá el volumen del dispositivo.');
+  } catch (e) { toast('No se pudo habilitar el audio; tocá otra vez y revisá el volumen del dispositivo.'); }
+};
 /* ---------- Ajustes ---------- */
 const bind = (id, key, fmt) => {
   const el = $(id), v = $(id + 'V');
@@ -585,4 +614,4 @@ window.addEventListener('online', () => { if (monitoring) check(); });
 setChip();
 // Siempre activa: arranca sola al abrir; el primer toque desbloquea audio y notificaciones web
 start();
-document.addEventListener('pointerdown', () => { ctx(); if (!LN && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
+document.addEventListener('pointerdown', () => { if (!LN && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
