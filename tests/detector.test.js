@@ -93,6 +93,16 @@ console.log('OK: niveles, ETA, distancias y política geográfica de alertas');
     const expired = await send('test-zone-expired', 0, 99);
     assert.equal((await expired.json()).published, false, 'ETA vencida no activa alerta');
     console.log('OK: API de publicación, deduplicación y geocerca');
+
+    const testCursorResponse = await fetch(baseUrl + '/api/test-alert?since=latest');
+    const testCursor = (await testCursorResponse.json()).cursor;
+    const testPost = await fetch(baseUrl + '/api/test-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes: 0, level: 'critical' }) });
+    assert.equal(testPost.status, 201, 'el simulacro crítico se publica');
+    const tests = await fetch(baseUrl + '/api/test-alert?since=' + testCursor);
+    const testData = await tests.json();
+    assert.equal(testData.events.length, 1, 'el simulacro remoto se difunde a los dispositivos que sondean');
+    assert.equal(testData.events[0].level, 'critical', 'el nivel crítico se conserva en la difusión');
+    console.log('OK: difusión remota del simulacro crítico');
   } catch (error) {
     console.error(error);
     process.exitCode = 1;

@@ -10,7 +10,7 @@ const FIX = { minutes: 15, pollSec: 30, cooldown: 20, voice: true, repeat: true,
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('granilert') || '{}'), FIX);
 const save = () => localStorage.setItem('granilert', JSON.stringify(S));
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
-let checking = false, offline = false, browserCamStream = null, browserCamTrack = null, strobeTimer = null, strobeBusy = false, strobeState = false;
+let checking = false, offline = false, browserCamStream = null, browserCamTrack = null, strobeTimer = null, strobeBusy = false, strobeState = false, vibrationRepeatTimer = null;
 function setChip() {
   const c = $('chip');
   if (!monitoring) { c.textContent = 'Pausado'; c.className = 'chip'; }
@@ -40,6 +40,17 @@ function pushNative() {
   if (!NAT || !monitoring || !S.bg || S.lastLat == null) return;
   NAT.start({ cfg: JSON.stringify({ lat: S.lastLat, lon: S.lastLon, minutes: S.minutes, threshold: S.threshold, pollSec: S.pollSec, sound: S.sound, voice: S.voice, volume: S.volume, vibrate: S.vibrate, quiet: S.quiet, quietFrom: S.quietFrom, quietTo: S.quietTo, cooldown: S.cooldown, flash: !!S.flash, w: M.w, b: M.b }) }).catch(() => {});
 }
+function webDeviceId() {
+  let id = localStorage.getItem('granilert_device_id');
+  if (!id) { id = 'web-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)); localStorage.setItem('granilert_device_id', id); }
+  return id;
+}
+function publishWebHail(best) {
+  if (NAT || S.lastLat == null || S.lastLon == null) return;
+  const etaSec = Math.round((Number(best && best.p && best.p.t) - Date.now()) / 1000);
+  if (!Number.isFinite(etaSec)) return;
+  fetch('/api/hail-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lat: S.lastLat, lon: S.lastLon, score: Number(best.s), etaSec, deviceId: webDeviceId(), weatherCode: best.p.code }) }).catch(() => {});
+}
 function showModel() {}
 function learn(y) {
   if (!lastFeat) return toast('Activá la vigilancia primero para poder reportar');
@@ -60,6 +71,7 @@ async function check() {
       if (activeKey) {
         if (best.s < S.threshold - 10 || best.p.t <= now) { if (best.p.t <= now) expiredKey = activeKey; Detector.resetConfirmation(riskConfirmation); closeAlert(); }
       } else if (Detector.confirmAlert(riskConfirmation, best.s, S.threshold, best.p.t, now, S.pollSec)) {
+        publishWebHail(best);
         triggerAlert(best, best.p.t - now);
       }
     }
@@ -200,10 +212,15 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
       updateEta(etaTarget);
     }
   }, 250);
-  startStrobe();
+  startStrobe(alertIsTest && alertMaxVolume);
   armIdleMute();
-  if (!silent && !inQuiet() && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo iniciar el sonido de alerta', e));
-  if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  if (!silent && (!inQuiet() || alertMaxVolume) && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo iniciar el sonido de alerta', e));
+  if (!silent && (alertMaxVolume || S.vibrate) && navigator.vibrate) {
+    if (alertMaxVolume) {
+      clearInterval(vibrationRepeatTimer); navigator.vibrate([700, 120]);
+      vibrationRepeatTimer = setInterval(() => { if (!muted && activeKey) navigator.vibrate([700, 120]); }, 850);
+    } else navigator.vibrate([600, 200, 600, 200, 600]);
+  }
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round((targetAt - Date.now()) / 60000)) + ' min!', $('alWhy').textContent);
 }
 document.addEventListener('click', e => {
@@ -261,9 +278,9 @@ function stopStrobe() {
   if (browserCamStream) browserCamStream.getTracks().forEach(t => t.stop());
   browserCamStream = null; browserCamTrack = null;
 }
-function startStrobe() {
+function startStrobe(force = false) {
   stopStrobe();
-  if (!S.flash) return;
+  if (!S.flash && !force) return;
   if (NAT) return; // Android HailService owns the LED while its alarm rings.
   strobeTimer = setInterval(async () => {
     if (strobeBusy) return;
@@ -271,10 +288,10 @@ function startStrobe() {
     try { strobeState = !strobeState; await browserTorch(strobeState); }
     catch (e) { stopStrobe(); toast(e.message || 'No se pudo activar el flash de cámara'); }
     finally { strobeBusy = false; }
-  }, 200);
+  }, force ? 140 : 200);
 }
 function silenceAlert() {
-  muted = true; stopSound(); stopStrobe();
+  muted = true; stopSound(); stopStrobe(); clearInterval(vibrationRepeatTimer); vibrationRepeatTimer = null;
   if (NAT) { try { const p = NAT.mute(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
   if (navigator.vibrate) navigator.vibrate(0);
 }
@@ -285,7 +302,7 @@ function armIdleMute() {
 }
 function closeAlert() {
   const wasMuted = muted;
-  $('alert').classList.add('hidden'); $('alert').classList.remove('detailsOpen'); $('alertDetails').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearInterval(etaGuardTimer); clearTimeout(idleMuteTimer);
+  $('alert').classList.add('hidden'); $('alert').classList.remove('detailsOpen'); $('alertDetails').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearInterval(etaGuardTimer); clearTimeout(idleMuteTimer); clearInterval(vibrationRepeatTimer); vibrationRepeatTimer = null;
   activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test', 'is-critical', 'is-mild'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
   if (NAT) {
     try {
@@ -440,14 +457,51 @@ async function pollRemoteTests() {
       const target = Number(event.at) || (Date.now() + Math.max(0, Number(event.minutes) || 0) * 60000);
       etaTarget = target;
       const mild = event.level === 'mild';
-      triggerAlert({ p: { t: target }, s: Number(event.score) || (mild ? 60 : 100), why: [mild ? 'Prueba leve enviada desde otro dispositivo' : 'Prueba de alerta enviada desde otro dispositivo'] }, Math.max(0, target - Date.now()), true, true, false, mild, !mild);
+      if (mild) { notify('Simulacro leve de granizo', 'Prueba enviada desde otro dispositivo; no activa la alarma crítica.'); continue; }
+      triggerAlert({ p: { t: target }, s: Number(event.score) || 100, why: ['Prueba de alerta enviada desde otro dispositivo'] }, Math.max(0, target - Date.now()), true, true, false, false, true);
     }
   } catch (e) { /* La vigilancia meteorológica continúa si el canal de prueba no está disponible. */ }
   finally { remoteTestBusy = false; }
 }
 if (!isNative) { pollRemoteTests(); setInterval(pollRemoteTests, 4000); }
-document.addEventListener('pointerdown', () => { try { ctx().resume(); } catch (e) {} }, { once: true, passive: true });
-document.addEventListener('keydown', () => { try { ctx().resume(); } catch (e) {} }, { once: true });
+let remoteHailBusy = false, seenHailIds = new Set();
+try { JSON.parse(localStorage.getItem('granilert_hail_seen') || '[]').forEach(id => seenHailIds.add(String(id))); } catch (e) {}
+async function pollRemoteHail() {
+  if (isNative || !monitoring || remoteHailBusy || !navigator.onLine || S.lastLat == null || S.lastLon == null || !Number.isFinite(Number(S.lastLat)) || !Number.isFinite(Number(S.lastLon))) return;
+  remoteHailBusy = true;
+  try {
+    const q = new URLSearchParams({ lat: S.lastLat, lon: S.lastLon, device: webDeviceId(), since: '0' });
+    const r = await fetch('/api/hail-alerts?' + q.toString(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    for (const event of data.events || []) {
+      const id = String(event.id || '');
+      if (!id || seenHailIds.has(id)) continue;
+      seenHailIds.add(id);
+      const etaMs = Math.max(0, Number(event.at) - Date.now());
+      if (event.stage === 'mild' || event.level === 'leve') {
+        notify('Aviso leve de granizo', 'Posible granizo leve en aproximadamente ' + Math.max(1, Math.ceil(etaMs / 60000)) + ' min.');
+        continue;
+      }
+      const score = Number(event.score) || 100;
+      triggerAlert({ p: { t: Number(event.at) }, s: score, why: ['Alerta crítica de granizo para tu zona'] }, etaMs, false, false, false, false, true);
+    }
+    if (seenHailIds.size > 120) seenHailIds = new Set(Array.from(seenHailIds).slice(-80));
+    localStorage.setItem('granilert_hail_seen', JSON.stringify(Array.from(seenHailIds)));
+  } catch (e) { /* La recepción zonal es adicional; la vigilancia meteorológica local continúa. */ }
+  finally { remoteHailBusy = false; }
+}
+if (!isNative) { pollRemoteHail(); setInterval(pollRemoteHail, 10000); }
+function unlockCriticalAudio() {
+  try {
+    const c = ctx();
+    if (c.state === 'suspended') c.resume().then(() => {
+      if (activeKey && !muted && alertMaxVolume && c.state === 'running') startSound(true, alertIsTest ? 'alerta_inminente' : S.sound).catch(() => {});
+    }).catch(() => {});
+  } catch (e) {}
+}
+document.addEventListener('pointerdown', unlockCriticalAudio, { passive: true });
+document.addEventListener('keydown', unlockCriticalAudio);
 /* ---------- Ajustes ---------- */
 const bind = (id, key, fmt) => {
   const el = $(id), v = $(id + 'V');

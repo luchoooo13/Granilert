@@ -22,6 +22,7 @@
 .fire{background:linear-gradient(180deg,#ff3b4e,#c4001a);border:0;border-radius:18px;padding:20px;font-weight:800;font-size:17px;letter-spacing:1px;color:#fff}
 .fire:active{transform:scale(.98)}
 .back{display:grid;place-items:center;text-decoration:none;color:inherit}
+.fire:disabled{opacity:.65}
 </style>
 </head>
 <body>
@@ -88,7 +89,7 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let ac = null, ringing = false, token = 0, src = null, etaT = 0, etaI = null, idleMuteT = null, stayAtNow = false; const bufs = {};
+let ac = null, ringing = false, token = 0, src = null, etaT = 0, etaI = null, idleMuteT = null, stayAtNow = false, flashStream = null, flashTrack = null, flashTimer = null, flashBusy = false, flashOn = false, vibrationTimer = null; const bufs = {};
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
 try { const S = JSON.parse(localStorage.getItem('granilert') || '{}'); if (S.sound) $('snd').value = S.sound; if (S.volume) { $('vol').value = S.volume; } } catch (e) {}
 
@@ -118,13 +119,40 @@ async function startSound(maxVolume = false, soundName = $('snd').value) {
 function stopSound() { ringing = false; token++; try { src && src.stop(); } catch (e) {} src = null; try { speechSynthesis.cancel(); } catch (e) {} }
 
 function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); }
-function armIdleMute() { clearTimeout(idleMuteT); idleMuteT = setTimeout(() => { stopSound(); if (navigator.vibrate) navigator.vibrate(0); }, 30000); }
+function stopTestEffects() {
+  clearInterval(flashTimer); flashTimer = null; flashBusy = false; flashOn = false;
+  if (flashTrack) { try { flashTrack.applyConstraints({ advanced: [{ torch: false }] }); } catch (e) {} }
+  if (flashStream) flashStream.getTracks().forEach(t => t.stop());
+  flashStream = null; flashTrack = null;
+  clearInterval(vibrationTimer); vibrationTimer = null; if (navigator.vibrate) navigator.vibrate(0);
+}
+function startFastFlash() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } }).then(stream => {
+    flashStream = stream; flashTrack = stream.getVideoTracks()[0];
+    const caps = flashTrack && flashTrack.getCapabilities ? flashTrack.getCapabilities() : {};
+    if (!caps.torch) { stopTestEffects(); toast('Este dispositivo no ofrece flash de cámara'); return; }
+    flashTimer = setInterval(async () => {
+      if (flashBusy || !flashTrack) return;
+      flashBusy = true; flashOn = !flashOn;
+      try { await flashTrack.applyConstraints({ advanced: [{ torch: flashOn }] }); }
+      catch (e) { stopTestEffects(); toast('No se pudo activar el flash de cámara'); }
+      finally { flashBusy = false; }
+    }, 140);
+  }).catch(() => toast('No se concedió permiso para usar el flash de cámara'));
+}
+function startInsistentVibration() {
+  if (!navigator.vibrate || !$('vib').checked) return;
+  clearInterval(vibrationTimer); navigator.vibrate([700, 120]);
+  vibrationTimer = setInterval(() => { if (ringing) navigator.vibrate([700, 120]); }, 850);
+}
+function armIdleMute() { clearTimeout(idleMuteT); idleMuteT = setTimeout(() => { stopSound(); stopTestEffects(); }, 30000); }
 function fire() {
   ctx(); etaT = Date.now() + +$('min').value * 60000;
   $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
   startSound(true, 'alerta_inminente'); armIdleMute(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
 }
-function closeAlert() { $('alert').classList.add('hidden'); stopSound(); clearInterval(etaI); clearTimeout(idleMuteT); if (navigator.vibrate) navigator.vibrate(0); }
+function closeAlert() { $('alert').classList.add('hidden'); stopSound(); stopTestEffects(); clearInterval(etaI); clearTimeout(idleMuteT); }
 
 $('fire').onclick = fire;
 $('alClose').onclick = closeAlert;
@@ -139,7 +167,8 @@ $('fire').onclick = async () => {
   const minutes = +$('min').value, level = $('level').value, mild = level === 'mild'; stayAtNow = minutes === 0;
   ctx(); etaT = Date.now() + minutes * 60000;
   $('alert').classList.remove('hidden'); $('alert').classList.toggle('is-mild', mild); $('alTag').textContent = mild ? 'SIMULACRO LEVE' : 'ALERTA DE GRANIZO'; tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  if (!mild) { startSound(true, 'alerta_inminente'); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
+  if (!mild) { startSound(true, 'alerta_inminente'); startFastFlash(); startInsistentVibration(); }
+  else toast('Simulacro leve: no se activa la alarma crítica');
   $('fire').disabled = true;
   try {
     const level = $('level').value;
