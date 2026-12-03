@@ -215,7 +215,7 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   }, 250);
   startStrobe(alertIsTest && alertMaxVolume);
   armIdleMute();
-  if (!silent && (!inQuiet() || alertMaxVolume) && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => {
+  if (!silent && (!inQuiet() || alertMaxVolume) && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertMaxVolume || alertIsTest ? 'alerta_inminente' : S.sound).catch(e => {
     console.warn('No se pudo iniciar el sonido de alerta', e);
     if (alertMaxVolume) toast(audioNeedsGesture ? 'El navegador bloqueó el audio: tocá 🔇 arriba para habilitarlo.' : 'No se pudo cargar el audio. Revisá la conexión y tocá 🔊 para probarlo.');
   });
@@ -508,7 +508,7 @@ async function unlockCriticalAudio() {
     if (c.state === 'running') {
       const button = $('btnAudioUnlock');
       if (button) { button.textContent = '🔊'; button.title = 'Sonido habilitado en este navegador'; button.setAttribute('aria-label', 'Sonido habilitado'); }
-      if (activeKey && !muted && alertMaxVolume && audioNeedsGesture) startSound(true, alertIsTest ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo reanudar el audio crítico', e));
+      if (activeKey && !muted && alertMaxVolume && audioNeedsGesture) startSound(true, 'alerta_inminente').catch(e => console.warn('No se pudo reanudar el audio crítico', e));
     }
   } catch (e) { console.warn('El navegador no habilitó el audio', e); }
 }
@@ -520,13 +520,13 @@ if ($('btnAudioUnlock')) $('btnAudioUnlock').onclick = async () => {
     const c = ctx();
     if (c.state !== 'running') throw new Error('El navegador mantuvo el audio bloqueado');
     if (activeKey && alertMaxVolume) {
-      if (audioNeedsGesture) startSound(true, alertIsTest ? 'alerta_inminente' : S.sound).catch(() => {});
+      if (audioNeedsGesture) startSound(true, 'alerta_inminente').catch(() => {});
       toast('Sonido crítico habilitado');
       return;
     }
-    const b = await buf(S.sound);
+    const b = await buf('alerta_inminente');
     const sample = c.createBufferSource(), gain = c.createGain();
-    sample.buffer = b; gain.gain.value = Math.max(0.1, S.volume / 100); sample.connect(gain); gain.connect(c.destination); sample.start();
+    sample.buffer = b; gain.gain.value = 1; sample.connect(gain); gain.connect(c.destination); sample.start();
     setTimeout(() => { try { sample.stop(); } catch (e) {} }, Math.min(1800, b.duration * 1000));
     toast('Prueba de sonido. Si no se oye, revisá el volumen del dispositivo.');
   } catch (e) { toast('No se pudo habilitar el audio; tocá otra vez y revisá el volumen del dispositivo.'); }
