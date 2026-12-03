@@ -234,7 +234,8 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   }, 250);
   startStrobe(alertIsTest && alertMaxVolume);
   armIdleMute();
-  if (!silent && (!inQuiet() || alertMaxVolume) && (force || !NAT || alertMaxVolume)) startSound(alertMaxVolume, alertMaxVolume || alertIsTest ? 'alerta_inminente' : S.sound).catch(e => {
+  const shouldPlayAlertSound = isNative ? (!silent && (!inQuiet() || alertMaxVolume) && (force || !NAT || alertMaxVolume)) : (!inQuiet() || alertMaxVolume);
+  if (shouldPlayAlertSound) startSound(alertMaxVolume, alertMaxVolume || alertIsTest ? 'alerta_inminente' : S.sound).catch(e => {
     console.warn('No se pudo iniciar el sonido de alerta', e);
     if (alertMaxVolume) toast(audioNeedsGesture ? 'El navegador bloqueó el audio: tocá 🔇 arriba para habilitarlo.' : 'No se pudo cargar el audio. Revisá la conexión y tocá 🔊 para probarlo.');
   });
@@ -246,6 +247,9 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
   }
   if (S.notify && !(NAT && S.bg)) notify('¡GRANIZO en ~' + Math.max(1, Math.round((targetAt - Date.now()) / 60000)) + ' min!', $('alWhy').textContent);
 }
+document.getElementById('alert').addEventListener('pointerdown', () => {
+  if (!isNative && activeKey && !muted && !ringing) startSound(alertMaxVolume, alertMaxVolume ? 'alerta_inminente' : S.sound).catch(() => {});
+}, { passive: true });
 document.addEventListener('click', e => {
   if (e.target.closest('#alMore')) {
     const details = $('alertDetails'), open = details.classList.toggle('hidden') === false;
