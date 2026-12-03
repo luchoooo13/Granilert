@@ -14,7 +14,7 @@ let checking = false, offline = false, browserCamStream = null, browserCamTrack 
 function setChip() {
   const c = $('chip');
   if (!monitoring) { c.textContent = 'Pausado'; c.className = 'chip'; }
-  else if (offline) { c.textContent = 'Sin conexión'; c.className = 'chip off'; }
+  else if (offline) { c.textContent = navigator.onLine === false ? 'Sin conexión' : 'Sin datos'; c.className = 'chip off'; }
   else { c.textContent = 'Vigilando'; c.className = 'chip on'; }
 }
 
@@ -46,6 +46,11 @@ const soundEngine = isNative ? null : new GranilertSoundEngine({ audio: $('alert
     setAudioButton(false);
   }
 } });
+function unlockWebAudio() {
+  if (isNative || !soundEngine || soundEngine.unlocked) return;
+  soundEngine.unlock().then(() => { audioNeedsGesture = false; setAudioButton(true); }).catch(() => {});
+}
+['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, unlockWebAudio, { passive: true }));
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -98,7 +103,7 @@ async function check() {
     pushNative(); offline = false; setChip();
   } catch (e) {
     offline = e.message !== 'coords'; setChip();
-    $('stSub').textContent = e.message === 'coords' ? 'Coordenadas inválidas. Revisá la ubicación en Ajustes.' : 'Sin conexión con el servicio meteorológico. Reintentando…';
+    $('stSub').textContent = e.message === 'coords' ? 'Coordenadas inválidas. Revisá la ubicación en Ajustes.' : (navigator.onLine === false ? 'Sin conexión a internet. Reintentando…' : 'El servicio meteorológico no responde. Reintentando…');
     console.error(e);
   } finally { checking = false; }
 }

@@ -133,6 +133,29 @@
       });
     }
 
+    unlock() {
+      if (this.unlocked) return Promise.resolve(true);
+      this._setSource('alerta_inminente');
+      const audio = this.audio;
+      audio.muted = true;
+      audio.volume = 0;
+      let playback;
+      try { playback = audio.play(); } catch (error) { audio.muted = false; throw error; }
+      return Promise.resolve(playback).then(() => {
+        this.unlocked = true;
+        this._setState('ready');
+        try { audio.pause(); audio.currentTime = 0; } catch (_) {}
+        audio.muted = false;
+        audio.volume = 1;
+        return true;
+      }).catch(error => {
+        audio.muted = false;
+        audio.volume = 1;
+        this._setState('blocked');
+        throw error;
+      });
+    }
+
     stop() {
       this.generation++;
       this.running = false;
