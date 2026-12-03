@@ -40,6 +40,22 @@ const base = 1_800_000_000_000;
 
 console.log('OK: pruebas sintéticas de confirmación temporal del detector');
 
+// Un pronóstico local bajo no debe cancelar una alerta zonal remota antes de su ETA del servidor.
+{
+  const nowTest = base;
+  assert.equal(Detector.shouldCloseAlert('remote', 0, 50, nowTest, nowTest + 60_000, nowTest), false,
+    'la evaluación meteorológica local no silencia una alerta remota vigente');
+  assert.equal(Detector.shouldCloseAlert('remote', 100, 50, nowTest + 60_000, nowTest, nowTest), true,
+    'una alerta remota se cierra al llegar su ETA');
+  assert.equal(Detector.shouldCloseAlert('local', 39, 50, nowTest + 60_000, nowTest + 60_000, nowTest), true,
+    'una alerta local se cierra cuando el riesgo cae bajo el umbral');
+  assert.equal(Detector.shouldCloseAlert('local', 70, 50, nowTest, nowTest + 60_000, nowTest), true,
+    'una alerta local se cierra al vencer su propia predicción');
+  assert.equal(Detector.shouldCloseAlert('local', 70, 50, nowTest + 60_000, nowTest + 60_000, nowTest), false,
+    'una alerta local vigente con riesgo alto permanece activa');
+}
+console.log('OK: ciclo de vida de alertas locales y zonales');
+
 // El motor contextual debe distinguir una tormenta convectiva persistente de una señal seca aislada.
 {
   const model = Detector.prior();

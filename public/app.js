@@ -30,7 +30,7 @@ const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false, audioNeedsGesture = false;
-let activeKey = null, dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
+let activeKey = null, activeAlertSource = 'local', dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -70,7 +70,11 @@ async function check() {
     if (!alertIsTest && !NAT) {
       const now = Date.now();
       if (activeKey) {
-        if (best.s < S.threshold - 10 || best.p.t <= now) { if (best.p.t <= now) expiredKey = activeKey; Detector.resetConfirmation(riskConfirmation); closeAlert(); }
+        if (Detector.shouldCloseAlert(activeAlertSource, best.s, S.threshold, best.p.t, etaTarget, now)) {
+          const activeTargetAt = activeAlertSource === 'remote' ? etaTarget : best.p.t;
+          if (activeTargetAt <= now) expiredKey = activeKey;
+          Detector.resetConfirmation(riskConfirmation); closeAlert();
+        }
       } else if (Detector.confirmAlert(riskConfirmation, best.s, S.threshold, best.p.t, now, S.pollSec)) {
         publishWebHail(best);
         triggerAlert(best, best.p.t - now);
@@ -181,7 +185,7 @@ function updateAlertDetails(best) {
   $('mapCaption').textContent = hasCoords ? 'Punto rojo: tu ubicación GPS. Radar RainViewer cuando hay cobertura; círculos del modelo Open-Meteo cuando no la hay. No es una coordenada exacta de granizo.' : 'Punto rojo: ubicación configurada. Radar RainViewer cuando hay cobertura; círculos del modelo Open-Meteo cuando no la hay. No es una coordenada exacta de granizo.';
   $('mapLink').classList.remove('hidden');
 }
-function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, criticalOverride) {
+function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, criticalOverride, source = 'local') {
   const suppliedAt = Number(best && best.p && best.p.t), suppliedEta = Number(etaMs);
   const targetAt = Number.isFinite(suppliedAt) && suppliedAt > Date.now() - 30000 ? suppliedAt : Date.now() + Math.max(5000, Number.isFinite(suppliedEta) ? suppliedEta : 5000);
   best = Object.assign({}, best, { p: Object.assign({}, best.p, { t: targetAt }) });
@@ -190,7 +194,7 @@ function triggerAlert(best, etaMs, force, isTest, fromNotification, silent, crit
     if (activeKey) updateEta(etaTarget);
     return;
   }
-  activeKey = key; alertIsTest = !!isTest; alertMaxVolume = criticalOverride == null ? (!!isTest || suppliedEta <= 5 * 60 * 1000) : !!criticalOverride; muted = false; etaTarget = targetAt; etaSpan = Math.max(1000, suppliedEta > 0 ? suppliedEta : targetAt - Date.now());
+  activeKey = key; activeAlertSource = source === 'remote' ? 'remote' : 'local'; alertIsTest = !!isTest; alertMaxVolume = criticalOverride == null ? (!!isTest || suppliedEta <= 5 * 60 * 1000) : !!criticalOverride; muted = false; etaTarget = targetAt; etaSpan = Math.max(1000, suppliedEta > 0 ? suppliedEta : targetAt - Date.now());
   $('alert').classList.remove('hidden', 'detailsOpen');
   $('alert').classList.toggle('is-test', !!isTest);
   $('alert').classList.toggle('is-critical', !!alertMaxVolume);
@@ -307,7 +311,7 @@ function armIdleMute() {
 function closeAlert() {
   const wasMuted = muted;
   $('alert').classList.add('hidden'); $('alert').classList.remove('detailsOpen'); $('alertDetails').classList.add('hidden'); stopSound(); clearInterval(etaTimer); clearInterval(etaGuardTimer); clearTimeout(idleMuteTimer); clearInterval(vibrationRepeatTimer); vibrationRepeatTimer = null;
-  activeKey = null; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test', 'is-critical', 'is-mild'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
+  activeKey = null; activeAlertSource = 'local'; alertIsTest = false; alertMaxVolume = false; $('alert').classList.remove('is-test', 'is-critical', 'is-mild'); setNativeAlertBrightness(false); stopStrobe(); if (navigator.vibrate) navigator.vibrate(0);
   if (NAT) {
     try {
       if (NAT.dismissAlert) { const p = NAT.dismissAlert(); if (p && p.catch) p.catch(() => {}); }
@@ -493,7 +497,7 @@ async function pollRemoteHail() {
         continue;
       }
       const score = Number(event.score) || 100;
-      triggerAlert({ p: { t: Number(event.at) }, s: score, why: ['Alerta crítica de granizo para tu zona'] }, etaMs, false, false, false, false, true);
+      triggerAlert({ p: { t: Number(event.at) }, s: score, why: ['Alerta crítica de granizo para tu zona'] }, etaMs, false, false, false, false, true, 'remote');
     }
     if (seenHailIds.size > 120) seenHailIds = new Set(Array.from(seenHailIds).slice(-80));
     localStorage.setItem('granilert_hail_seen', JSON.stringify(Array.from(seenHailIds)));

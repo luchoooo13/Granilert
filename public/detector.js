@@ -24,6 +24,10 @@
     return state.count >= 2;
   }
   function resetConfirmation(state) { state.key = null; state.count = 0; state.lastAt = 0; }
+  function shouldCloseAlert(source, localScore, threshold, localPredictionAt, alertTargetAt, now) {
+    if (source === 'remote') return !Number.isFinite(alertTargetAt) || alertTargetAt <= now;
+    return localScore < threshold - 10 || localPredictionAt <= now;
+  }
   function update(M, x, y, lr = .08, lam = .02) {
     const g = predict(M, x) - y;
     for (let i = 0; i < x.length; i++) M.w[i] -= lr * (g * x[i] + lam * (M.w[i] - PRIOR.w[i]));
@@ -76,5 +80,5 @@
     const persistent = list.filter(x => x.s >= 50).length;
     return { list, best, ai: { confidence: Math.round(K(best.s * .72 + persistent * 7, 0, 100)), persistent, context: contextScore(best.p) } };
   }
-  return { prior, feat, predict, contextScore, intelligentScore, update, fetchPoints, analyze, confirmAlert, resetConfirmation };
+  return { prior, feat, predict, contextScore, intelligentScore, update, fetchPoints, analyze, confirmAlert, resetConfirmation, shouldCloseAlert };
 });
