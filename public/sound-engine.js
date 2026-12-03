@@ -8,6 +8,8 @@
 
   class GranilertSoundEngine {
     constructor(options = {}) {
+      // Acepta tanto new Engine(callback) como new Engine({ onState, ... }).
+      if (typeof options === 'function') options = { onState: options };
       const AudioCtor = options.AudioCtor || (typeof Audio !== 'undefined' ? Audio : null);
       if (!AudioCtor) throw new Error('HTMLAudio no está disponible en este navegador');
       this.audio = new AudioCtor();
@@ -23,7 +25,6 @@
       this.unlocked = false;
       this.state = 'locked';
       this._setState('locked');
-      this._setSource('alerta_inminente');
     }
 
     _setState(state) {
@@ -52,20 +53,17 @@
 
       return new Promise((resolve, reject) => {
         let settled = false;
-        const cleanup = () => {
-          audio.removeEventListener('ended', onEnded);
-          audio.removeEventListener('error', onError);
-          if (this.pendingFinish === finish) this.pendingFinish = null;
-        };
         const finish = error => {
           if (settled) return;
           settled = true;
-          cleanup();
+          audio.removeEventListener('ended', onEnded);
+          audio.removeEventListener('error', onError);
+          if (this.pendingFinish === finish) this.pendingFinish = null;
           if (error) reject(error);
           else resolve();
         };
         const onEnded = () => finish();
-        const onError = error => finish(error instanceof Error ? error : new Error('No se pudo cargar o reproducir el archivo de sonido'));
+        const onError = error => finish(error instanceof Error ? error : new Error('No se pudo cargar alerta_inminente.wav'));
         this.pendingFinish = () => finish();
         audio.addEventListener('ended', onEnded, { once: true });
         audio.addEventListener('error', onError, { once: true });
@@ -74,7 +72,7 @@
         try { playback = audio.play(); }
         catch (error) { finish(error); return; }
         if (playback && typeof playback.then === 'function') {
-          playback.then(() => { if (!settled) this._setState('playing'); }, onError);
+          playback.then(() => this._setState('playing'), onError);
         } else this._setState('playing');
       });
     }

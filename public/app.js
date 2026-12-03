@@ -400,9 +400,10 @@ async function startNativeSound(maxVolume, soundName, my) {
 }
 function startSound(maxVolume = false, soundName = S.sound) {
   stopSound(); ringing = true; const my = token;
-  if (isNative) return startNativeSound(maxVolume, soundName, my);
+  const selectedSound = maxVolume ? 'alerta_inminente' : soundName;
+  if (isNative) return startNativeSound(maxVolume, selectedSound, my);
   return soundEngine.start({
-    sound: soundName,
+    sound: selectedSound,
     volume: maxVolume ? 1 : S.volume / 100,
     repeat: () => S.repeat && ringing && my === token,
     speak: () => speakText(maxVolume)
