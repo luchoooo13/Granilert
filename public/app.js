@@ -29,8 +29,23 @@ const LN = isNative && Cap.Plugins ? Cap.Plugins.LocalNotifications : null;
 const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
-let audioCtx = null, sirenNodes = null, sirenTimer = null, muted = false, audioNeedsGesture = false;
+let audioCtx = null, legacyBufs = {}, src = null, muted = false, audioNeedsGesture = false;
 let activeKey = null, activeAlertSource = 'local', dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
+function setAudioButton(enabled) {
+  const button = $('btnAudioUnlock');
+  if (!button) return;
+  button.textContent = enabled ? '🔊' : '🔇';
+  button.title = enabled ? 'Sonido habilitado en este navegador' : 'Tocá para habilitar y probar el sonido crítico';
+  button.setAttribute('aria-label', enabled ? 'Sonido habilitado' : 'Habilitar y probar sonido');
+}
+const soundEngine = isNative ? null : new GranilertSoundEngine((state, info) => {
+  if (state === 'playing' || (state === 'ready' && info && info.unlocked)) {
+    audioNeedsGesture = false; setAudioButton(true);
+  } else if (state === 'blocked' || state === 'locked') {
+    if (state === 'blocked') audioNeedsGesture = true;
+    setAudioButton(false);
+  }
+});
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -338,16 +353,7 @@ async function notify(title, body) {
 /* ---------- Sonido (WAV + voz) ---------- */
 const SOUNDS = ['alerta', 'sismica', 'sirena', 'pulso'];
 if (!SOUNDS.includes(S.sound)) S.sound = 'alerta';
-const bufs = {}; let ringing = false, src = null, token = 0, etaTarget = 0;
-function ctx() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
-  return audioCtx;
-}
-async function buf(n) {
-  if (!bufs[n]) { const r = await fetch('sounds/' + n + '.wav'); bufs[n] = await ctx().decodeAudioData(await r.arrayBuffer()); }
-  return bufs[n];
-}
+let ringing = false, token = 0, etaTarget = 0;
 function speakText(maxVolume) {
   return new Promise(res => {
     if (!S.voice || !('speechSynthesis' in window)) return res();
@@ -357,28 +363,57 @@ function speakText(maxVolume) {
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
-async function startSound(maxVolume = false, soundName = S.sound) {
-  stopSound(); ringing = true; const my = token, c = ctx();
-  if (c.state !== 'running') audioNeedsGesture = true;
-  try { if (c.state !== 'running') await c.resume(); } catch (e) { console.warn('El navegador bloqueó el audio hasta una interacción', e); }
+function ctx() {
+  if (!isNative) throw new Error('AudioContext está reservado al reproductor Android');
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+async function buf(name) {
+  if (!legacyBufs[name]) {
+    const response = await fetch('sounds/' + name + '.wav');
+    if (!response.ok) throw new Error('No se pudo cargar el WAV');
+    legacyBufs[name] = await ctx().decodeAudioData(await response.arrayBuffer());
+  }
+  return legacyBufs[name];
+}
+async function startNativeSound(maxVolume, soundName, my) {
+  const audio = ctx();
+  if (audio.state !== 'running') audioNeedsGesture = true;
+  try { if (audio.state !== 'running') await audio.resume(); }
+  catch (error) { console.warn('El audio de Android requiere una interacción', error); }
   if (my !== token || !ringing) return;
-  if (c.state !== 'running') { audioNeedsGesture = true; throw new Error('El navegador requiere una interacción para habilitar el audio'); }
-  const b = await buf(soundName);
-  try { if (c.state !== 'running') await c.resume(); } catch (e) {}
-  if (c.state !== 'running') { audioNeedsGesture = true; throw new Error('El audio del navegador sigue bloqueado'); }
+  if (audio.state !== 'running') { audioNeedsGesture = true; throw new Error('El navegador requiere una interacción para habilitar el audio'); }
+  const buffer = await buf(soundName);
+  if (my !== token || !ringing) return;
   audioNeedsGesture = false;
   do {
     if (!ringing || my !== token) break;
-    await new Promise(res => {
-      src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = maxVolume ? 1 : S.volume / 100;
-      src.connect(g); g.connect(c.destination); src.onended = res; src.start();
+    await new Promise(resolve => {
+      src = audio.createBufferSource(); src.buffer = buffer;
+      const gain = audio.createGain(); gain.gain.value = maxVolume ? 1 : S.volume / 100;
+      src.connect(gain); gain.connect(audio.destination); src.onended = resolve; src.start();
     });
     if (!ringing || my !== token) break;
     await speakText(maxVolume);
   } while (S.repeat && ringing && my === token);
 }
+function startSound(maxVolume = false, soundName = S.sound) {
+  stopSound(); ringing = true; const my = token;
+  if (isNative) return startNativeSound(maxVolume, soundName, my);
+  return soundEngine.start({
+    sound: soundName,
+    volume: maxVolume ? 1 : S.volume / 100,
+    repeat: () => S.repeat && ringing && my === token,
+    speak: () => speakText(maxVolume)
+  }).catch(error => {
+    if (my === token && ringing) { ringing = false; audioNeedsGesture = true; setAudioButton(false); }
+    throw error;
+  });
+}
 function stopSound() {
   ringing = false; token++;
+  if (soundEngine) soundEngine.stop();
   try { src && src.stop(); } catch (e) {} src = null;
   try { speechSynthesis.cancel(); } catch (e) {}
 }
@@ -505,35 +540,27 @@ async function pollRemoteHail() {
   finally { remoteHailBusy = false; }
 }
 if (!isNative) { pollRemoteHail(); setInterval(pollRemoteHail, 10000); }
-async function unlockCriticalAudio() {
-  try {
-    const c = ctx();
-    if (c.state !== 'running') await c.resume();
-    if (c.state === 'running') {
-      const button = $('btnAudioUnlock');
-      if (button) { button.textContent = '🔊'; button.title = 'Sonido habilitado en este navegador'; button.setAttribute('aria-label', 'Sonido habilitado'); }
-      if (activeKey && !muted && alertMaxVolume && audioNeedsGesture) startSound(true, 'alerta_inminente').catch(e => console.warn('No se pudo reanudar el audio crítico', e));
-    }
-  } catch (e) { console.warn('El navegador no habilitó el audio', e); }
+function unlockCriticalAudio() {
+  if (activeKey && !muted && alertMaxVolume && audioNeedsGesture) {
+    startSound(true, 'alerta_inminente').catch(e => console.warn('No se pudo reanudar el audio crítico', e));
+  }
 }
 document.addEventListener('pointerdown', unlockCriticalAudio, { passive: true });
 document.addEventListener('keydown', unlockCriticalAudio);
 if ($('btnAudioUnlock')) $('btnAudioUnlock').onclick = async () => {
+  if (activeKey) {
+    if (alertMaxVolume && audioNeedsGesture) unlockCriticalAudio();
+    toast(audioNeedsGesture ? 'Tocá nuevamente para reintentar el sonido crítico.' : 'Hay una alerta activa; el sonido crítico está habilitado.');
+    return;
+  }
   try {
-    await unlockCriticalAudio();
-    const c = ctx();
-    if (c.state !== 'running') throw new Error('El navegador mantuvo el audio bloqueado');
-    if (activeKey && alertMaxVolume) {
-      if (audioNeedsGesture) startSound(true, 'alerta_inminente').catch(() => {});
-      toast('Sonido crítico habilitado');
-      return;
-    }
-    const b = await buf('alerta_inminente');
-    const sample = c.createBufferSource(), gain = c.createGain();
-    sample.buffer = b; gain.gain.value = 1; sample.connect(gain); gain.connect(c.destination); sample.start();
-    setTimeout(() => { try { sample.stop(); } catch (e) {} }, Math.min(1800, b.duration * 1000));
-    toast('Prueba de sonido. Si no se oye, revisá el volumen del dispositivo.');
-  } catch (e) { toast('No se pudo habilitar el audio; tocá otra vez y revisá el volumen del dispositivo.'); }
+    await soundEngine.sample('alerta_inminente', 1, 1800);
+    audioNeedsGesture = false; setAudioButton(true);
+    toast('Prueba del sonido crítico iniciada en este navegador.');
+  } catch (e) {
+    audioNeedsGesture = true; setAudioButton(false);
+    toast('El navegador bloqueó el audio. Tocá otra vez y revisá el volumen del dispositivo.');
+  }
 };
 /* ---------- Ajustes ---------- */
 const bind = (id, key, fmt) => {
@@ -576,7 +603,16 @@ function initSettings() {
 }
 $('btnSettings').onclick = () => $('settings').classList.remove('hidden');
 $('btnClose').onclick = () => $('settings').classList.add('hidden');
-$('sound').addEventListener('change', () => { ctx(); startSound(); setTimeout(stopSound, 1800); });
+$('sound').addEventListener('change', () => {
+  if (isNative) {
+    startSound(false, S.sound).catch(() => toast('No se pudo previsualizar el sonido.'));
+    setTimeout(stopSound, 1800);
+    return;
+  }
+  soundEngine.sample(S.sound, S.volume / 100, 1800).then(() => setAudioButton(true)).catch(() => {
+    audioNeedsGesture = true; setAudioButton(false); toast('El navegador bloqueó la previsualización del sonido.');
+  });
+});
 
 initSettings();
 if (NAT) {

@@ -20,6 +20,7 @@
 .presets{display:flex;gap:8px;flex-wrap:wrap}
 .presets button{flex:1;min-width:84px;padding:11px 8px;border-radius:99px;background:var(--glass);border:1px solid var(--line);font-size:14px}
 .fire{background:linear-gradient(180deg,#ff3b4e,#c4001a);border:0;border-radius:18px;padding:20px;font-weight:800;font-size:17px;letter-spacing:1px;color:#fff}
+.fire.local{background:linear-gradient(180deg,#18a5d3,#075bb5)}
 .fire:active{transform:scale(.98)}
 .back{display:grid;place-items:center;text-decoration:none;color:inherit}
 .fire:disabled{opacity:.65}
@@ -34,7 +35,7 @@
 <div class="pg">
   <section class="pbox">
     <h2>🧪 Probar alerta</h2>
-    <small>Envía una prueba a las apps Granilert conectadas, incluso en otros dispositivos. Cada equipo usa su propio volumen y sonido. No usa datos reales del clima.</small>
+    <small>La prueba local reproduce el mismo WAV crítico de la alerta web, a volumen máximo. El simulacro remoto se difunde a los navegadores web conectados. Ninguna prueba usa datos reales del clima.</small>
 
     <label>Tipo de alerta
       <select id="level">
@@ -53,25 +54,15 @@
       <button type="button" data-m="20">20 min</button>
     </div>
 
-    <label>Sonido
-      <select id="snd">
-        <option value="alerta">Alerta temprana</option>
-        <option value="sismica">Sísmica</option>
-        <option value="sirena">Sirena</option>
-        <option value="pulso">Pulso agudo</option>
-      </select>
-    </label>
-    <label>Volumen: <b><span id="volV">80</span>%</b>
-      <input id="vol" type="range" min="10" max="100" step="5" value="80">
-    </label>
-    <label class="row"><span>Voz ("Granizo en N minutos")</span><input id="voice" type="checkbox" checked></label>
-    <label class="row"><span>Repetir hasta silenciar</span><input id="rep" type="checkbox" checked></label>
-    <label class="row"><span>Vibrar</span><input id="vib" type="checkbox" checked></label>
+    <label class="row"><span>Voz en esta prueba local</span><input id="voice" type="checkbox" checked></label>
+    <label class="row"><span>Repetir sonido local hasta silenciar</span><input id="rep" type="checkbox" checked></label>
+    <label class="row"><span>Vibración local</span><input id="vib" type="checkbox" checked></label>
 
-    <button id="fire" class="fire" type="button">🚨 ENVIAR PRUEBA A LOS DISPOSITIVOS</button>
+    <button id="fireLocal" class="fire local" type="button">🔊 PROBAR SONIDO CRÍTICO SOLO AQUÍ</button>
+    <button id="fire" class="fire" type="button">📡 ENVIAR SIMULACRO A TODOS LOS NAVEGADORES</button>
     <small id="msg" class="hint"></small>
   </section>
-  <small class="hint center">La prueba se envía a todas las instalaciones conectadas a este servidor. Los dispositivos Android deben tener Granilert vigilando y conexión a internet.</small>
+  <small class="hint center">“Solo aquí” no contacta al servidor. El envío remoto se difunde a los navegadores web conectados; para Android, la app nativa debe estar vigilando y conectada.</small>
 </div>
 
   <div id="alert" class="hidden" role="alertdialog" aria-modal="true" aria-label="Alerta de granizo (prueba)">
@@ -87,36 +78,43 @@
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
+<script src="sound-engine.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-let ac = null, ringing = false, token = 0, src = null, etaT = 0, etaI = null, idleMuteT = null, stayAtNow = false, flashStream = null, flashTrack = null, flashTimer = null, flashBusy = false, flashOn = false, vibrationTimer = null; const bufs = {};
+let ringing = false, etaT = 0, etaI = null, idleMuteT = null, flashStream = null, flashTrack = null, flashTimer = null, flashBusy = false, flashOn = false, vibrationTimer = null;
+const soundEngine = new GranilertSoundEngine();
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
-try { const S = JSON.parse(localStorage.getItem('granilert') || '{}'); if (S.sound) $('snd').value = S.sound; if (S.volume) { $('vol').value = S.volume; } } catch (e) {}
+try {
+  const S = JSON.parse(localStorage.getItem('granilert') || '{}');
+  if (typeof S.voice === 'boolean') $('voice').checked = S.voice;
+  if (typeof S.repeat === 'boolean') $('rep').checked = S.repeat;
+  if (typeof S.vibrate === 'boolean') $('vib').checked = S.vibrate;
+} catch (e) {}
 
-const ctx = () => { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); return ac; };
-async function buf(n) { if (!bufs[n]) { const r = await fetch('sounds/' + n + '.wav'); bufs[n] = await ctx().decodeAudioData(await r.arrayBuffer()); } return bufs[n]; }
 function speak(maxVolume = false) {
   return new Promise(res => {
     if (!$('voice').checked || !('speechSynthesis' in window)) return res();
     const m = Math.max(0, Math.round((etaT - Date.now()) / 60000));
     const u = new SpeechSynthesisUtterance(m <= 1 ? 'Granizo inminente. Busque refugio ahora.' : 'Alerta de granizo. Granizo en ' + m + ' minutos. Busque refugio.');
-    u.lang = 'es-AR'; u.volume = maxVolume ? 1 : +$('vol').value / 100; u.onend = u.onerror = res;
+    u.lang = 'es-AR'; u.volume = maxVolume ? 1 : 0.8; u.onend = u.onerror = res;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   });
 }
-async function startSound(maxVolume = false, soundName = $('snd').value) {
-  stopSound(); ringing = true; const my = token;
-  try {
-    const c = ctx(), b = await buf(soundName);
-    do {
-      if (!ringing || my !== token) break;
-      await new Promise(res => { src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = maxVolume ? 1 : +$('vol').value / 100; src.connect(g); g.connect(c.destination); src.onended = res; src.start(); });
-      if (!ringing || my !== token) break;
-      await speak(maxVolume);
-    } while ($('rep').checked && ringing && my === token);
-  } catch (e) { toast('No se pudo reproducir el sonido'); }
+function startSound(maxVolume = true, soundName = 'alerta_inminente') {
+  stopSound(); ringing = true;
+  return soundEngine.start({
+    sound: soundName,
+    volume: maxVolume ? 1 : 0.8,
+    repeat: () => $('rep').checked && ringing,
+    speak: () => speak(maxVolume)
+  }).catch(e => {
+    ringing = false;
+    $('msg').textContent = 'El navegador bloqueó el sonido. Tocá “Probar sonido crítico solo aquí” desde esta pestaña e intentá otra vez.';
+    toast('El navegador bloqueó el audio; puede requerir un toque en esta pestaña.');
+    throw e;
+  });
 }
-function stopSound() { ringing = false; token++; try { src && src.stop(); } catch (e) {} src = null; try { speechSynthesis.cancel(); } catch (e) {} }
+function stopSound() { ringing = false; soundEngine.stop(); try { speechSynthesis.cancel(); } catch (e) {} }
 
 function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); }
 function stopTestEffects() {
@@ -147,40 +145,38 @@ function startInsistentVibration() {
   vibrationTimer = setInterval(() => { if (ringing) navigator.vibrate([700, 120]); }, 850);
 }
 function armIdleMute() { clearTimeout(idleMuteT); idleMuteT = setTimeout(() => { stopSound(); stopTestEffects(); }, 30000); }
-function fire() {
-  ctx(); etaT = Date.now() + +$('min').value * 60000;
-  $('alert').classList.remove('hidden'); tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  startSound(true, 'alerta_inminente'); armIdleMute(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+function fireLocal() {
+  const minutes = +$('min').value;
+  etaT = Date.now() + minutes * 60000;
+  $('alert').classList.remove('hidden', 'is-mild');
+  $('alTag').textContent = 'SIMULACRO LOCAL · CRÍTICO';
+  $('alWhy').textContent = 'Solo en este navegador; no se envió al servidor.';
+  tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
+  startSound(true, 'alerta_inminente').catch(() => {});
+  startFastFlash(); startInsistentVibration(); armIdleMute();
+  $('msg').textContent = 'Simulacro local iniciado. No se envió a otros dispositivos.';
 }
 function closeAlert() { $('alert').classList.add('hidden'); stopSound(); stopTestEffects(); clearInterval(etaI); clearTimeout(idleMuteT); }
 
-$('fire').onclick = fire;
+$('fireLocal').onclick = fireLocal;
 $('alClose').onclick = closeAlert;
-['pointerdown', 'touchstart', 'keydown'].forEach(type => document.addEventListener(type, () => { }, { passive: true }));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAlert(); });
 $('min').oninput = () => { $('minV').textContent = $('min').value; };
-$('vol').oninput = () => { $('volV').textContent = $('vol').value; };
-$('volV').textContent = $('vol').value;
 document.querySelectorAll('.presets button').forEach(b => b.onclick = () => { $('min').value = b.dataset.m; $('minV').textContent = b.dataset.m; });
-    $('snd').onchange = () => { if ($('level').value === 'mild' && !$('alert').classList.contains('hidden')) return; ctx(); startSound(); setTimeout(() => { if (!$('alert').classList.contains('hidden')) return; stopSound(); }, 1800); };
-$('fire').onclick = async () => {
-  const minutes = +$('min').value, level = $('level').value, mild = level === 'mild'; stayAtNow = minutes === 0;
-  ctx(); etaT = Date.now() + minutes * 60000;
-  $('alert').classList.remove('hidden'); $('alert').classList.toggle('is-mild', mild); $('alTag').textContent = mild ? 'SIMULACRO LEVE' : 'ALERTA DE GRANIZO'; tick(); clearInterval(etaI); etaI = setInterval(tick, 1000);
-  if (!mild) { startSound(true, 'alerta_inminente'); startFastFlash(); startInsistentVibration(); }
-  else toast('Simulacro leve: no se activa la alarma crítica');
+async function sendRemote() {
+  const minutes = +$('min').value, level = $('level').value;
   $('fire').disabled = true;
   try {
-    const level = $('level').value;
     const r = await fetch('/api/test-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes, level }) });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'No se pudo enviar');
-    $('msg').textContent = 'Prueba enviada. Los dispositivos conectados la recibirán en unos segundos.';
+    $('msg').textContent = 'El servidor aceptó el simulacro (ID ' + d.id + '). Se difunde a navegadores conectados; no confirma que cada equipo reproduzca sonido.';
   } catch (e) {
-    $('msg').textContent = 'No se pudo enviar la prueba al servidor. Revisá la conexión e intentá de nuevo.';
+    $('msg').textContent = 'No se pudo enviar el simulacro al servidor. Revisá la conexión e intentá de nuevo.';
     toast(e.message || 'Error de conexión');
   } finally { setTimeout(() => { $('fire').disabled = false; }, 5000); }
-};
+}
+$('fire').onclick = sendRemote;
 </script>
 </body>
 </html>
