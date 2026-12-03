@@ -11,8 +11,8 @@
       // Acepta tanto new Engine(callback) como new Engine({ onState, ... }).
       if (typeof options === 'function') options = { onState: options };
       const AudioCtor = options.AudioCtor || (typeof Audio !== 'undefined' ? Audio : null);
-      if (!AudioCtor) throw new Error('HTMLAudio no está disponible en este navegador');
-      this.audio = new AudioCtor();
+      if (!options.audio && !AudioCtor) throw new Error('HTMLAudio no está disponible en este navegador');
+      this.audio = options.audio || new AudioCtor();
       this.audio.preload = 'auto';
       this.audio.playsInline = true;
       if (this.audio.setAttribute) this.audio.setAttribute('playsinline', '');

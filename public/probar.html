@@ -77,12 +77,13 @@
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
+<audio id="alertAudio" preload="auto" playsinline></audio>
 
 <script src="sound-engine.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let ringing = false, etaT = 0, etaI = null, idleMuteT = null, flashStream = null, flashTrack = null, flashTimer = null, flashBusy = false, flashOn = false, vibrationTimer = null;
-const soundEngine = new GranilertSoundEngine();
+const soundEngine = new GranilertSoundEngine({ audio: $('alertAudio') });
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
 try {
   const S = JSON.parse(localStorage.getItem('granilert') || '{}');

@@ -38,14 +38,14 @@ function setAudioButton(enabled) {
   button.title = enabled ? 'Sonido habilitado en este navegador' : 'Tocá para habilitar y probar el sonido crítico';
   button.setAttribute('aria-label', enabled ? 'Sonido habilitado' : 'Habilitar y probar sonido');
 }
-const soundEngine = isNative ? null : new GranilertSoundEngine((state, info) => {
+const soundEngine = isNative ? null : new GranilertSoundEngine({ audio: $('alertAudio'), onState: (state, info) => {
   if (state === 'playing' || (state === 'ready' && info && info.unlocked)) {
     audioNeedsGesture = false; setAudioButton(true);
   } else if (state === 'blocked' || state === 'locked') {
     if (state === 'blocked') audioNeedsGesture = true;
     setAudioButton(false);
   }
-});
+} });
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
