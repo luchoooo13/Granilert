@@ -61,9 +61,12 @@
   async function fetchPoints(lat, lon) {
     const base = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&timezone=GMT&forecast_days=2&past_minutely_15=2&wind_speed_unit=ms';
     const mi = 'weather_code,cape,lifted_index,precipitation,wind_gusts_10m';
-    let r = await ft(base + '&minutely_15=' + mi + '&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa,precipitation_probability,relative_humidity_2m,temperature_2m');
-    if (!r.ok) r = await ft(base + '&minutely_15=weather_code,cape,precipitation,wind_gusts_10m&hourly=freezing_level_height');
-    if (!r.ok) throw new Error('API ' + r.status);
+    let r = null;
+    try { r = await ft(base + '&minutely_15=' + mi + '&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa'); } catch (_) {}
+    if (!r || !r.ok) {
+      try { r = await ft('/api/weather?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon)); } catch (_) { r = null; }
+    }
+    if (!r || !r.ok) throw new Error('API ' + (r ? r.status : 'sin respuesta'));
     const d = await r.json(), m = d.minutely_15, h = d.hourly, H = {};
     h.time.forEach((t, i) => H[t.slice(0, 13)] = i);
     const g = (k, i) => (h[k] && i != null ? h[k][i] : null);

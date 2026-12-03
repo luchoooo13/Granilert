@@ -77,6 +77,17 @@ app.get('/api/hail-policy', (_, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(POLICY);
 });
+app.get('/api/weather', async (req, res) => {
+  const lat = Number(req.query.lat), lon = Number(req.query.lon);
+  if (!validCoords(lat, lon)) return res.status(400).json({ error: 'coordenadas_invalidas' });
+  const base = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon) + '&timezone=GMT&forecast_days=2&past_minutely_15=2&wind_speed_unit=ms';
+  const query = '&minutely_15=weather_code,cape,lifted_index,precipitation,wind_gusts_10m&hourly=freezing_level_height,convective_inhibition,temperature_850hPa,temperature_500hPa,wind_speed_850hPa,wind_speed_500hPa';
+  try {
+    const upstream = await fetch(base + query, { signal: AbortSignal.timeout(15000) });
+    const text = await upstream.text();
+    res.status(upstream.status).type('application/json').send(text);
+  } catch (e) { res.status(502).json({ error: 'servicio_meteorologico_no_disponible' }); }
+});
 app.get('/api/hail-alerts', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const lat = Number(req.query.lat), lon = Number(req.query.lon), deviceId = String(req.query.device || '');
