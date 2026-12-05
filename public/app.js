@@ -358,7 +358,7 @@ async function notify(title, body) {
       await LN.schedule({ notifications: [{ id: Math.floor(Date.now() % 2147483647), title, body, schedule: { at: new Date(Date.now() + 300) } }] });
     } else if ('Notification' in window) {
       if (Notification.permission === 'default') await Notification.requestPermission();
-      if (Notification.permission === 'granted') new Notification(title, { body, icon: 'icon.svg', requireInteraction: true });
+      if (Notification.permission === 'granted') new Notification(title, { body, icon: 'icon.svg', requireInteraction: true, silent: false, renotify: true, tag: 'granilert-alert', vibrate: [700, 120, 700] });
     }
   } catch (e) { console.warn(e); }
 }
