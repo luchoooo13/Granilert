@@ -9,7 +9,8 @@
     "test": "node tests/detector.test.js && node tests/sound-engine.test.js"
   },
   "dependencies": {
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@capacitor/android": "^6.1.2",

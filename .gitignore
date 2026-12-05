@@ -1,3 +1,5 @@
 node_modules
 android
 *.apk
+vapid-keys.json
+push-subs.json

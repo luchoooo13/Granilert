@@ -1,11 +1,39 @@
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const webpush = require('web-push');
 const app = express();
 app.disable('x-powered-by');
 app.use((_, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
 // Sonidos pesados y estáticos: cache de 7 días. El resto siempre fresco.
 app.use('/sounds', express.static(path.join(__dirname, 'public', 'sounds'), { maxAge: '7d' }));
 app.use(express.json({ limit: '2kb' }));
+
+// Web Push: usa variables de entorno en producción; si no existen, genera
+// claves locales para que el servidor pueda funcionar sin copiar secretos de
+// otro repositorio. En Render conviene fijar VAPID_PUBLIC_KEY/PRIVATE_KEY.
+const VAPID_FILE = path.join(__dirname, 'vapid-keys.json');
+let vapidKeys = { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
+try {
+  if (!vapidKeys.publicKey || !vapidKeys.privateKey) vapidKeys = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8'));
+} catch (_) {}
+if (!vapidKeys.publicKey || !vapidKeys.privateKey) {
+  vapidKeys = webpush.generateVAPIDKeys();
+  try { fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys, null, 2)); } catch (_) {}
+}
+webpush.setVapidDetails(process.env.VAPID_CONTACT || 'mailto:granilert@example.com', vapidKeys.publicKey, vapidKeys.privateKey);
+const PUSH_FILE = path.join(__dirname, 'push-subs.json');
+let pushSubs = [];
+try { const saved = JSON.parse(fs.readFileSync(PUSH_FILE, 'utf8')); if (Array.isArray(saved)) pushSubs = saved; } catch (_) {}
+function savePushSubs() { try { fs.writeFileSync(PUSH_FILE, JSON.stringify(pushSubs, null, 2)); } catch (_) {} }
+async function sendPushToAll(payload, filter = () => true) {
+  const dead = [];
+  await Promise.all(pushSubs.filter(filter).map(async sub => {
+    try { await webpush.sendNotification(sub, JSON.stringify(payload)); }
+    catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) dead.push(sub.endpoint); }
+  }));
+  if (dead.length) { pushSubs = pushSubs.filter(s => !dead.includes(s.endpoint)); savePushSubs(); }
+}
 
 // Política única del servidor para los avisos móviles. Puede ajustarse en Render.
 const POLICY = Object.freeze({
@@ -69,6 +97,7 @@ app.post('/api/test-alert', (req, res) => {
   const event = { id: ++testEventId, minutes, level, score: level === 'mild' ? 60 : 100, at: now + minutes * 60000, createdAt: now };
   testEvents.push(event);
   if (testEvents.length > 100) testEvents = testEvents.slice(-100);
+  sendPushToAll({ title: level === 'critical' ? '🚨 Simulacro crítico de Granilert' : 'Aviso de simulacro de Granilert', body: level === 'critical' ? 'Abrí Granilert: alerta de prueba activa.' : 'Hay un simulacro leve de granizo.', type: 'test', level, at: event.at, critical: level === 'critical' }).catch(() => {});
   res.set('Cache-Control', 'no-store');
   res.status(201).json({ ok: true, id: event.id, minutes: event.minutes, level: event.level, at: event.at });
 });
@@ -76,6 +105,23 @@ app.post('/api/test-alert', (req, res) => {
 app.get('/api/hail-policy', (_, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(POLICY);
+});
+app.get('/api/vapid-public-key', (_, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ publicKey: vapidKeys.publicKey });
+});
+app.post('/api/push/subscribe', (req, res) => {
+  const body = req.body || {}, sub = body.subscription || body;
+  if (!sub || typeof sub.endpoint !== 'string' || !sub.keys) return res.status(400).json({ error: 'suscripcion_invalida' });
+  const next = { ...sub, lat: Number(body.lat), lon: Number(body.lon), deviceId: String(body.deviceId || '').slice(0, 100) };
+  const i = pushSubs.findIndex(s => s.endpoint === sub.endpoint);
+  if (i === -1) pushSubs.push(next); else pushSubs[i] = next;
+  savePushSubs(); res.json({ ok: true });
+});
+app.post('/api/push/unsubscribe', (req, res) => {
+  const endpoint = req.body && req.body.endpoint;
+  if (!endpoint) return res.status(400).json({ error: 'endpoint_requerido' });
+  pushSubs = pushSubs.filter(s => s.endpoint !== endpoint); savePushSubs(); res.json({ ok: true });
 });
 app.get('/api/weather', async (req, res) => {
   const lat = Number(req.query.lat), lon = Number(req.query.lon);
@@ -131,6 +177,7 @@ app.post('/api/hail-alerts', (req, res) => {
   };
   hailEvents.push(event);
   if (hailEvents.length > 200) hailEvents = hailEvents.slice(-200);
+  sendPushToAll({ title: '🚨 Granizo inminente en tu zona', body: 'Abrí Granilert para ver la alerta en pantalla completa.', type: 'hail', stage: decision.stage, at: expectedAt, critical: decision.stage === 'critical' }, sub => validCoords(sub.lat, sub.lon) && distanceKm(sub.lat, sub.lon, lat, lon) <= POLICY.radiusKm && sub.deviceId !== deviceId).catch(() => {});
   res.set('Cache-Control', 'no-store');
   res.status(201).json({ ok: true, published: true, duplicate: false, event });
 });

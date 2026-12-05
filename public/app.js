@@ -636,6 +636,43 @@ if (NAT) {
 }
 if ('serviceWorker' in navigator && !isNative) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+function pushKeyBytes(value) {
+  const padding = '='.repeat((4 - value.length % 4) % 4);
+  const raw = atob((value + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function setupWebPush() {
+  const button = $('btnPush'), status = $('pushStatus');
+  if (!button || isNative) return;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    status.textContent = 'Este navegador no admite alertas push.'; button.disabled = true; return;
+  }
+  const markReady = () => { button.textContent = '🔔 Alertas del sistema activadas'; button.disabled = true; status.textContent = 'El celular podrá avisar aunque la página esté cerrada.'; };
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    if (Notification.permission === 'granted' && existing) { markReady(); return; }
+  } catch (_) {}
+  button.onclick = async () => {
+    button.disabled = true; status.textContent = 'Solicitando permiso de notificaciones…';
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Permiso de notificaciones denegado');
+      const registration = await navigator.serviceWorker.ready;
+      const keyResponse = await fetch('/api/vapid-public-key', { cache: 'no-store' });
+      if (!keyResponse.ok) throw new Error('El servidor no tiene Web Push disponible');
+      const { publicKey } = await keyResponse.json();
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes(publicKey) });
+      const payload = subscription.toJSON ? subscription.toJSON() : JSON.parse(JSON.stringify(subscription));
+      const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: payload, lat: S.lastLat ?? S.lat, lon: S.lastLon ?? S.lon, deviceId: webDeviceId() }) });
+      if (!r.ok) throw new Error('No se pudo registrar el dispositivo');
+      markReady();
+    } catch (e) { button.disabled = false; status.textContent = e.message || 'No se pudieron activar las alertas push.'; }
+  };
+}
+setupWebPush();
+
 $('btnReport').onclick = () => learn(1);
 
 /* ---------- Buscar ciudad ---------- */
