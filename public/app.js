@@ -32,7 +32,22 @@ let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, legacyBufs = {}, src = null, muted = false, audioNeedsGesture = false;
 let webSirenAudio = null, webVoiceAudio = null, webVoiceTimer = null, webAudioEnabled = false;
 let activeKey = null, activeAlertSource = 'local', dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
+function setAudioBanner(enabled) {
+  if (isNative) return;
+  try {
+    let b = document.getElementById('audioBanner');
+    if (!b && !enabled) {
+      b = document.createElement('div');
+      b.id = 'audioBanner'; b.setAttribute('role', 'status');
+      b.textContent = '🔇 Tocá la pantalla una vez para activar el sonido automático de las alertas';
+      b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:90;padding:12px 16px;border-radius:16px;text-align:center;font-size:14px;background:var(--md-surface-3,#30313b);color:var(--md-on-surface,#e6e1e9);box-shadow:0 6px 20px rgba(0,0,0,.35)';
+      document.body.appendChild(b);
+    }
+    if (b) b.style.display = enabled ? 'none' : 'block';
+  } catch (_) {}
+}
 function setAudioButton(enabled) {
+  setAudioBanner(enabled);
   const button = $('btnAudioUnlock');
   if (!button) return;
   button.textContent = enabled ? '🔊' : '🔇';
@@ -48,7 +63,7 @@ const soundEngine = isNative ? null : new GranilertSoundEngine({ audio: $('alert
   }
 } });
 function unlockWebAudio() {
-  if (isNative) return;
+  if (isNative || ringing) return;
   const audio = ensureWebAudio('alerta_inminente', true);
   const voice = ensureWebVoiceAudio();
   // Igual que myrepository: el play ocurre durante el gesto, no después de
@@ -61,7 +76,7 @@ function unlockWebAudio() {
   warmUpWebAudio(voice);
   if (soundEngine && !soundEngine.unlocked) soundEngine.unlock().catch(() => {});
 }
-['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, unlockWebAudio, { passive: true }));
+['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(type => document.addEventListener(type, unlockWebAudio, { passive: true }));
 // Muchos navegadores permiten reproducir una pista silenciada automáticamente.
 // Aprovechamos ese permiso para que una alerta remota no dependa del primer toque.
 // Si la política del navegador lo rechaza, los gestos anteriores siguen siendo el respaldo.
@@ -463,7 +478,7 @@ function startSound(maxVolume = false, soundName = S.sound) {
   const audio = ensureWebAudio(selectedSound, maxVolume);
   // La llamada queda deliberadamente síncrona, como en myrepository: cuando
   // viene de un toque de Activar sonido, el navegador la considera gesto.
-  try { audio.currentTime = 0; const playback = audio.play(); webAudioEnabled = true; audioNeedsGesture = false; setAudioButton(true); startWebVoice(maxVolume); return Promise.resolve(playback).then(() => true); }
+  try { audio.currentTime = 0; const playback = audio.play(); webAudioEnabled = true; audioNeedsGesture = false; setAudioButton(true); startWebVoice(maxVolume); return Promise.resolve(playback).then(() => true).catch(error => { if (my === token && ringing) { ringing = false; webAudioEnabled = false; audioNeedsGesture = true; setAudioButton(false); } throw error; }); }
   catch (error) { if (my === token && ringing) { ringing = false; audioNeedsGesture = true; setAudioButton(false); } return Promise.reject(error); }
 }
 function stopSound() {
@@ -598,11 +613,11 @@ async function pollRemoteHail() {
 }
 if (!isNative) { pollRemoteHail(); setInterval(pollRemoteHail, 10000); }
 function unlockCriticalAudio() {
-  if (activeKey && !muted && alertMaxVolume && audioNeedsGesture) {
-    startSound(true, 'alerta_inminente').catch(e => console.warn('No se pudo reanudar el audio crítico', e));
+  if (activeKey && !muted && audioNeedsGesture) {
+    startSound(alertMaxVolume, alertMaxVolume ? 'alerta_inminente' : S.sound).catch(e => console.warn('No se pudo reanudar el audio de la alerta', e));
   }
 }
-document.addEventListener('pointerdown', unlockCriticalAudio, { passive: true });
+['pointerdown', 'pointerup', 'touchend', 'click'].forEach(type => document.addEventListener(type, unlockCriticalAudio, { passive: true }));
 document.addEventListener('keydown', unlockCriticalAudio);
 if ($('btnAudioUnlock')) $('btnAudioUnlock').onclick = async () => {
   if (activeKey) {
