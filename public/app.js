@@ -30,6 +30,7 @@ const GEO = isNative && Cap.Plugins ? Cap.Plugins.Geolocation : null;
 
 let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, legacyBufs = {}, src = null, muted = false, audioNeedsGesture = false;
+let webSirenAudio = null, webVoiceAudio = null, webVoiceTimer = null, webAudioEnabled = false;
 let activeKey = null, activeAlertSource = 'local', dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
 function setAudioButton(enabled) {
   const button = $('btnAudioUnlock');
@@ -47,8 +48,18 @@ const soundEngine = isNative ? null : new GranilertSoundEngine({ audio: $('alert
   }
 } });
 function unlockWebAudio() {
-  if (isNative || !soundEngine || soundEngine.unlocked) return;
-  soundEngine.unlock().then(() => { audioNeedsGesture = false; setAudioButton(true); }).catch(() => {});
+  if (isNative) return;
+  const audio = ensureWebAudio('alerta_inminente', true);
+  const voice = ensureWebVoiceAudio();
+  // Igual que myrepository: el play ocurre durante el gesto, no después de
+  // una cadena async, que es lo que Safari/Chrome suelen bloquear.
+  try {
+    audio.muted = true; audio.volume = 0;
+    const p = audio.play();
+    Promise.resolve(p).then(() => { webAudioEnabled = true; audioNeedsGesture = false; setAudioButton(true); }).catch(() => { audioNeedsGesture = true; setAudioButton(false); });
+  } catch (_) { audioNeedsGesture = true; setAudioButton(false); }
+  warmUpWebAudio(voice);
+  if (soundEngine && !soundEngine.unlocked) soundEngine.unlock().catch(() => {});
 }
 ['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, unlockWebAudio, { passive: true }));
 // Muchos navegadores permiten reproducir una pista silenciada automáticamente.
@@ -367,6 +378,32 @@ async function notify(title, body) {
 const SOUNDS = ['alerta', 'sismica', 'sirena', 'pulso'];
 if (!SOUNDS.includes(S.sound)) S.sound = 'alerta';
 let ringing = false, token = 0, etaTarget = 0;
+function ensureWebAudio(name = 'alerta_inminente', maxVolume = false) {
+  if (isNative) return null;
+  const wanted = new URL('sounds/' + name + '.wav', document.baseURI).href;
+  if (!webSirenAudio) { webSirenAudio = new Audio(wanted); webSirenAudio.preload = 'auto'; webSirenAudio.playsInline = true; webSirenAudio.setAttribute('playsinline', ''); webSirenAudio.__src = wanted; }
+  else if (webSirenAudio.__src !== wanted) { try { webSirenAudio.pause(); } catch (_) {} webSirenAudio.src = wanted; webSirenAudio.load(); webSirenAudio.__src = wanted; }
+  webSirenAudio.loop = true; webSirenAudio.muted = false; webSirenAudio.volume = maxVolume ? 1 : S.volume / 100;
+  return webSirenAudio;
+}
+function ensureWebVoiceAudio() {
+  if (isNative || !('speechSynthesis' in window)) return null;
+  if (!webVoiceAudio) { webVoiceAudio = new Audio(); webVoiceAudio.preload = 'auto'; webVoiceAudio.playsInline = true; }
+  return webVoiceAudio;
+}
+function warmUpWebAudio(audio) {
+  if (!audio) return Promise.resolve();
+  return new Promise(resolve => {
+    const oldMuted = audio.muted, oldVolume = audio.volume;
+    try { audio.muted = true; audio.volume = 0; const p = audio.play(); Promise.resolve(p).then(() => { try { audio.pause(); audio.currentTime = 0; } catch (_) {} audio.muted = oldMuted; audio.volume = oldVolume; resolve(); }).catch(() => { audio.muted = oldMuted; audio.volume = oldVolume; resolve(); }); }
+    catch (_) { audio.muted = oldMuted; audio.volume = oldVolume; resolve(); }
+  });
+}
+function startWebVoice(maxVolume) {
+  if (!S.voice || !('speechSynthesis' in window)) return;
+  const say = () => { if (!ringing) return; const m = Math.max(0, Math.round((etaTarget - Date.now()) / 60000)); const u = new SpeechSynthesisUtterance(m <= 1 ? 'Granizo inminente. Busque refugio ahora.' : 'Alerta de granizo. Granizo en ' + m + ' minutos. Busque refugio.'); u.lang = 'es-AR'; u.volume = maxVolume ? 1 : S.volume / 100; speechSynthesis.cancel(); speechSynthesis.speak(u); };
+  say(); clearInterval(webVoiceTimer); webVoiceTimer = setInterval(say, 5000);
+}
 function speakText(maxVolume) {
   return new Promise(res => {
     if (!S.voice || !('speechSynthesis' in window)) return res();
@@ -415,19 +452,21 @@ function startSound(maxVolume = false, soundName = S.sound) {
   stopSound(); ringing = true; const my = token;
   const selectedSound = maxVolume ? 'alerta_inminente' : soundName;
   if (isNative) return startNativeSound(maxVolume, selectedSound, my);
-  return soundEngine.start({
-    sound: selectedSound,
-    volume: maxVolume ? 1 : S.volume / 100,
-    repeat: () => S.repeat && ringing && my === token,
-    speak: () => speakText(maxVolume)
-  }).catch(error => {
-    if (my === token && ringing) { ringing = false; audioNeedsGesture = true; setAudioButton(false); }
-    throw error;
-  });
+  if (!webAudioEnabled && soundEngine) return soundEngine.start({
+    sound: selectedSound, volume: maxVolume ? 1 : S.volume / 100,
+    repeat: () => S.repeat && ringing && my === token, speak: () => speakText(maxVolume)
+  }).catch(error => { if (my === token && ringing) { ringing = false; audioNeedsGesture = true; setAudioButton(false); } throw error; });
+  const audio = ensureWebAudio(selectedSound, maxVolume);
+  // La llamada queda deliberadamente síncrona, como en myrepository: cuando
+  // viene de un toque de Activar sonido, el navegador la considera gesto.
+  try { audio.currentTime = 0; const playback = audio.play(); webAudioEnabled = true; audioNeedsGesture = false; setAudioButton(true); startWebVoice(maxVolume); return Promise.resolve(playback).then(() => true); }
+  catch (error) { if (my === token && ringing) { ringing = false; audioNeedsGesture = true; setAudioButton(false); } return Promise.reject(error); }
 }
 function stopSound() {
   ringing = false; token++;
   if (soundEngine) soundEngine.stop();
+  clearInterval(webVoiceTimer); webVoiceTimer = null;
+  try { if (webSirenAudio) { webSirenAudio.pause(); webSirenAudio.currentTime = 0; } } catch (_) {}
   try { src && src.stop(); } catch (e) {} src = null;
   try { speechSynthesis.cancel(); } catch (e) {}
 }
@@ -568,8 +607,13 @@ if ($('btnAudioUnlock')) $('btnAudioUnlock').onclick = async () => {
     return;
   }
   try {
-    await soundEngine.sample('alerta_inminente', 1, 1800);
-    audioNeedsGesture = false; setAudioButton(true);
+    const audio = ensureWebAudio('alerta_inminente', true);
+    audio.loop = false; audio.muted = false; audio.volume = 1; audio.currentTime = 0;
+    // Play directo y síncrono: patrón usado por myrepository para Chrome/iOS.
+    const playback = audio.play();
+    webAudioEnabled = true; audioNeedsGesture = false; setAudioButton(true);
+    Promise.resolve(playback).catch(() => {});
+    setTimeout(() => { try { audio.pause(); audio.currentTime = 0; } catch (_) {} }, 1800);
     toast('Prueba del sonido crítico iniciada en este navegador.');
   } catch (e) {
     audioNeedsGesture = true; setAudioButton(false);
