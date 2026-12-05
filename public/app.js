@@ -32,18 +32,24 @@ let monitoring = false, timer = null, wakeLock = null;
 let audioCtx = null, legacyBufs = {}, src = null, muted = false, audioNeedsGesture = false;
 let webSirenAudio = null, webVoiceAudio = null, webVoiceTimer = null, webAudioEnabled = false;
 let activeKey = null, activeAlertSource = 'local', dismissedUntil = 0, etaTimer = null, etaGuardTimer = null, lastCoords = null, idleMuteTimer = null, expiredKey = null, alertIsTest = false, alertMaxVolume = false, etaSpan = 0;
+let audioPromptDismissed = false;
 function setAudioBanner(enabled) {
   if (isNative) return;
   try {
-    let b = document.getElementById('audioBanner');
-    if (!b && !enabled) {
-      b = document.createElement('div');
-      b.id = 'audioBanner'; b.setAttribute('role', 'status');
-      b.textContent = '🔇 Tocá la pantalla una vez para activar el sonido automático de las alertas';
-      b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:90;padding:12px 16px;border-radius:16px;text-align:center;font-size:14px;background:var(--md-surface-3,#30313b);color:var(--md-on-surface,#e6e1e9);box-shadow:0 6px 20px rgba(0,0,0,.35)';
-      document.body.appendChild(b);
+    let o = document.getElementById('audioBanner');
+    if (!o && !enabled && !audioPromptDismissed) {
+      o = document.createElement('div');
+      o.id = 'audioBanner'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Activar alertas con sonido');
+      o.style.cssText = 'position:fixed;inset:0;z-index:95;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:rgba(9,11,22,.93);color:var(--md-on-surface,#e6e1e9)';
+      o.innerHTML = '<div style="font-size:56px" aria-hidden="true">🔔</div>'
+        + '<div style="font-size:22px;font-weight:700">Activar alertas con sonido</div>'
+        + '<div style="font-size:15px;max-width:320px;opacity:.85">Tocá la pantalla una vez para que las alertas suenen solas mientras esta página esté abierta.</div>'
+        + '<button type="button" id="audioPromptSkip" style="margin-top:12px;background:none;border:0;color:inherit;opacity:.6;text-decoration:underline;font-size:13px">Continuar sin sonido</button>';
+      document.body.appendChild(o);
+      const skip = o.querySelector('#audioPromptSkip');
+      skip.addEventListener('click', e => { e.stopPropagation(); audioPromptDismissed = true; o.style.display = 'none'; });
     }
-    if (b) b.style.display = enabled ? 'none' : 'block';
+    if (o) o.style.display = (enabled || audioPromptDismissed) ? 'none' : 'flex';
   } catch (_) {}
 }
 function setAudioButton(enabled) {
