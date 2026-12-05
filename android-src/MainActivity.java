@@ -31,7 +31,16 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GranilertPlugin.class);
         super.onCreate(savedInstanceState);
+        allowAutoplay();
         take(getIntent());
+    }
+
+    // Sin esto el WebView exige un toque antes de reproducir audio (AudioContext queda "suspended")
+    private void allowAutoplay() {
+        try {
+            WebView wv = getBridge().getWebView();
+            wv.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        } catch (Exception e) { }
     }
 
     @Override
@@ -45,6 +54,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        allowAutoplay();
         notifyWeb();
     }
 
