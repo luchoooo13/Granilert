@@ -51,6 +51,10 @@ function unlockWebAudio() {
   soundEngine.unlock().then(() => { audioNeedsGesture = false; setAudioButton(true); }).catch(() => {});
 }
 ['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, unlockWebAudio, { passive: true }));
+// Muchos navegadores permiten reproducir una pista silenciada automáticamente.
+// Aprovechamos ese permiso para que una alerta remota no dependa del primer toque.
+// Si la política del navegador lo rechaza, los gestos anteriores siguen siendo el respaldo.
+window.addEventListener('pageshow', unlockWebAudio);
 
 /* ---------- IA ---------- */
 let M = JSON.parse(localStorage.getItem('granilert_model') || 'null') || Detector.prior(), lastFeat = null;
@@ -664,4 +668,5 @@ window.addEventListener('online', () => { if (monitoring) check(); });
 setChip();
 // Siempre activa: arranca sola al abrir; el primer toque desbloquea audio y notificaciones web
 start();
+unlockWebAudio();
 document.addEventListener('pointerdown', () => { if (!LN && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });

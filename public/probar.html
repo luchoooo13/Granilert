@@ -117,6 +117,10 @@ function startSound(maxVolume = true, soundName = 'alerta_inminente') {
 }
 function stopSound() { ringing = false; soundEngine.stop(); try { speechSynthesis.cancel(); } catch (e) {} }
 
+// Intento de desbloqueo silencioso al abrir la página para que un simulacro
+// remoto pueda sonar sin depender de tocar justo cuando llega la alerta.
+soundEngine.unlock().catch(() => {});
+
 function tick() { const ms = etaT - Date.now(); $('alEta').textContent = ms <= 0 ? 'AHORA' : Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0'); }
 function stopTestEffects() {
   clearInterval(flashTimer); flashTimer = null; flashBusy = false; flashOn = false;
