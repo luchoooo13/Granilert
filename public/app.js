@@ -670,6 +670,9 @@ async function setupWebPush() {
       markReady();
     } catch (e) { button.disabled = false; status.textContent = e.message || 'No se pudieron activar las alertas push.'; }
   };
+  // Si el usuario ya concedió notificaciones desde los permisos del sitio,
+  // no debe tener que repetir el botón: todavía hay que crear la suscripción.
+  if (Notification.permission === 'granted') button.onclick();
 }
 setupWebPush();
 
