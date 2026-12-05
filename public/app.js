@@ -430,8 +430,12 @@ async function buf(name) {
 async function startNativeSound(maxVolume, soundName, my) {
   const audio = ctx();
   if (audio.state !== 'running') audioNeedsGesture = true;
-  try { if (audio.state !== 'running') await audio.resume(); }
-  catch (error) { console.warn('El audio de Android requiere una interacción', error); }
+  for (let tries = 0; audio.state !== 'running' && tries < 6; tries++) {
+    try { await audio.resume(); } catch (error) { console.warn('El audio de Android requiere una interacción', error); }
+    if (audio.state === 'running') break;
+    await new Promise(r => setTimeout(r, 250));
+    if (my !== token || !ringing) return;
+  }
   if (my !== token || !ringing) return;
   if (audio.state !== 'running') { audioNeedsGesture = true; throw new Error('El navegador requiere una interacción para habilitar el audio'); }
   const buffer = await buf(soundName);
@@ -753,4 +757,5 @@ setChip();
 // Siempre activa: arranca sola al abrir; el primer toque desbloquea audio y notificaciones web
 start();
 unlockWebAudio();
+if (isNative) { try { buf('alerta_inminente').catch(() => {}); } catch (_) {} }
 document.addEventListener('pointerdown', () => { if (!LN && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
